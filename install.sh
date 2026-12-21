@@ -15,6 +15,8 @@ PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
       matugen openrgb python-pyusb cava
       bluez bluez-utils python-gobject
+      # dark theme for apps (section "Dark theme" below)
+      xdg-desktop-portal-gtk breeze breeze-gtk plasma-integration kconfig
       # to rebuild Quickshell after Qt upgrades (scripts/qs-rebuild)
       base-devel git cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
 MISSING=()
@@ -62,6 +64,27 @@ if [[ -f "$CFG/kitty/kitty.conf" ]] && ! grep -qxF "$KITTY_INC" "$CFG/kitty/kitt
     printf '\n# wallpaper colours (wallcolors)\n%s\n' "$KITTY_INC" >> "$CFG/kitty/kitty.conf"
     say "Added wallpaper colours to kitty.conf"
 fi
+
+# Dark theme for apps. GTK 4/libadwaita and portal-aware apps read the colour-scheme
+# preference (gsettings, served by xdg-desktop-portal-gtk); GTK 3 needs a dark theme
+# name; Qt uses the KDE platform theme (QT_QPA_PLATFORMTHEME=kde in hypr/env.lua), which
+# reads its colours from kdeglobals. An existing colour scheme there is kept (the old
+# Matugen one is dark); without one, Breeze Dark is applied.
+gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark
+for v in 3.0 4.0; do
+    kwriteconfig6 --file "$CFG/gtk-$v/settings.ini" --group Settings --key gtk-application-prefer-dark-theme true
+done
+kwriteconfig6 --file "$CFG/gtk-3.0/settings.ini" --group Settings --key gtk-theme-name Breeze-Dark
+SCHEME="$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)"
+if [[ -z "$SCHEME" ]] || ! [[ -f "$HOME/.local/share/color-schemes/$SCHEME.colors" || -f "/usr/share/color-schemes/$SCHEME.colors" ]]; then
+    if ! plasma-apply-colorscheme BreezeDark >/dev/null 2>&1; then
+        [[ -e "$CFG/kdeglobals" ]] && mv "$CFG/kdeglobals" "$CFG/kdeglobals.bak-$STAMP"
+        cp /usr/share/color-schemes/BreezeDark.colors "$CFG/kdeglobals"
+    fi
+    say "Applied Breeze Dark colours for Qt apps"
+fi
+say "Dark theme set for GTK and Qt apps"
 
 # Steam start menu entry that preloads extest (same reason as in autostart.lua).
 # Generated from the system entry, so rerunning picks up Steam's own changes.

@@ -583,7 +583,7 @@ ShellRoot {
                     readonly property int pct: root.memTotal > 0 ? Math.round(root.memUsed / root.memTotal * 100) : 0
                     readonly property int installed: Math.ceil(root.memTotal / 1048576 / 2) * 2
                     visible: root.memTotal > 0
-                    text: "󰍛" + (root.memUsed / 1048576).toFixed(1).padStart(String(installed).length + 2)
+                    text: "󰍛 " + (root.memUsed / 1048576).toFixed(1).padStart(String(installed).length + 2)
                           + "/" + installed + "G"
                     color: pct >= 90 ? root.red : root.fg
                     font { family: root.font; pixelSize: 13 }

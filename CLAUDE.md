@@ -48,6 +48,10 @@ Deck-specific: the built-in panel `eDP-1` is portrait and rotated with `transfor
    It holds a file lock so rapid wallpaper changes queue up, and only rewrites files whose content changed.
 4. Every consumer has a Catppuccin Mocha fallback for when the generated files don't exist yet; keep those fallbacks when changing colour handling.
 
+## Dark theme for apps
+
+`install.sh` sets the freedesktop colour-scheme to `prefer-dark` (gsettings, served to apps by `xdg-desktop-portal-gtk`), GTK 3 to `Breeze-Dark`, and Qt to KDE's platform theme (`QT_QPA_PLATFORMTHEME=kde` in `env.lua`), which takes colours from `~/.config/kdeglobals` (Breeze Dark only if no colour scheme is set there). Gotcha: Steam's Game Mode session leaves `XDG_DESKTOP_PORTAL_DIR=""` in the systemd user env, which hides every portal backend; `autostart.lua` unsets it and restarts the portal. Check with `gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme` (1 = dark).
+
 ## Quickshell structure
 
 `shell.qml` is the `ShellRoot` and owns all shared state: the palette, wallpaper, the active MPRIS player, and a single `popup`/`popupScreen` pair (only one popup is open at a time). Per screen (`Variants` over `Quickshell.screens`) it creates the bar plus each popup component (`StartMenu`, `WallpaperPicker`, `ClipboardMenu`, `TrayMenu`, `BluetoothMenu`, `MediaPanel`, `AudioMenu`). Each popup is a `PanelWindow` that receives `theme: root` (colours, font, helpers like `fileUrl`) and `bar`, uses `HyprlandFocusGrab` to close on outside clicks, and emits `closeRequested()` instead of changing state itself. Follow that pattern for new popups and add an `IpcHandler` in `shell.qml` if it needs a keybind.
