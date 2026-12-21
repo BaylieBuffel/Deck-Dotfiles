@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Theme everything from a wallpaper.
+
+    wallcolors [IMAGE]        (default: the wallpaper Quickshell remembers)
+
+matugen picks a Material You palette from the image, then this writes:
+  ~/.local/state/wallcolors/colors.json   Quickshell bar/menus (watched live)
+  ~/.local/state/wallcolors/kitty.conf    terminal colours (kitty reloaded via SIGUSR1)
+  ~/.local/state/wallcolors/hypr.lua      window borders (read by hypr/looks.lua)
+and sets the mouse (OpenRGB) and the Womier SK80 keyboard (sk80ctl) to the
+wallpaper's accent colour.  Called by Quickshell whenever the wallpaper changes.
+
+Env overrides: WALLCOLORS_SCHEME (matugen scheme type, default scheme-tonal-spot),
+WALLCOLORS_MOUSE (OpenRGB device name), SK80CTL (path to sk80ctl).
+"""
+import colorsys
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state"))
+OUT = STATE / "wallcolors"
+WALL_STATE = STATE / "quickshell-minimal/wallpaper"
+SCHEME = os.environ.get("WALLCOLORS_SCHEME", "scheme-tonal-spot")
+MOUSE = os.environ.get("WALLCOLORS_MOUSE", "Glorious Model I")
+SK80CTL = os.environ.get("SK80CTL") or shutil.which("sk80ctl") or str(HOME / ".local/src/womier-sk80/bin/sk80ctl")
+
+
+def log(*a):
+    print("wallcolors:", *a, file=sys.stderr)
+
+
+# ---------- colour helpers ----------
+def rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def hexc(r, g, b):
+    return "#%02x%02x%02x" % tuple(round(max(0, min(1, c)) * 255) for c in (r, g, b))
+
+
+def hls_hex(h, l, s):
+    return hexc(*colorsys.hls_to_rgb(h % 1, l, s))
+
+
+def ansi(hue_deg, sat, light, tint_hue, mix=0.12):
+    """A terminal colour at a fixed hue, nudged a little toward the wallpaper's hue."""
+    h, t = hue_deg / 360, tint_hue
+    d = ((t - h + 0.5) % 1) - 0.5
+    return hls_hex(h + d * mix, light, sat)
+
+
+def led(h):
+    """Vivid version of a colour for LEDs (pastel UI colours look white on RGB)."""
+    hh, s, v = colorsys.rgb_to_hsv(*rgb(h))
+    if s < 0.12:            # grey wallpaper: keep it white-ish instead of inventing a hue
+        return "ffffff"
+    return hexc(*colorsys.hsv_to_rgb(hh, max(s, 0.85), 1.0)).lstrip("#")
+
+
+# ---------- palette ----------
+def matugen(image):
+    out = subprocess.run(
+        ["matugen", "image", image, "--dry-run", "-j", "hex", "-q", "-m", "dark",
+         "-t", SCHEME, "--prefer", "saturation"],
+        capture_output=True, text=True, timeout=60)
+    if out.returncode:
+        sys.exit(f"wallcolors: matugen failed:\n{out.stderr}")
+    data = json.loads(out.stdout)
+    return {k: v["dark"]["color"] for k, v in data["colors"].items()}
+
+
+def build(c):
+    src_h = colorsys.rgb_to_hls(*rgb(c["primary"]))[0]
+    sat, lo, hi = 0.65, 0.68, 0.76
+    term = {
+        "background": c["surface"], "foreground": c["on_surface"],
+        "cursor": c["primary"], "cursor_text_color": c["on_primary"],
+        "selection_background": c["primary_container"], "selection_foreground": c["on_primary_container"],
+        "url_color": c["tertiary"],
+        "active_border_color": c["primary"], "inactive_border_color": c["outline_variant"],
+        "active_tab_background": c["primary"], "active_tab_foreground": c["on_primary"],
+        "inactive_tab_background": c["surface_container_high"], "inactive_tab_foreground": c["on_surface_variant"],
+        "tab_bar_background": c["surface_container_lowest"],
+        "color0": c["surface_container_highest"], "color8": c["outline"],
+        "color7": c["on_surface_variant"], "color15": c["on_surface"],
+    }
+    for i, hue in enumerate((0, 120, 45, 215, 290, 180), start=1):   # red green yellow blue magenta cyan
+        term[f"color{i}"] = ansi(hue, sat, lo, src_h)
+        term[f"color{i + 8}"] = ansi(hue, sat + 0.1, hi, src_h)
+    # blue/magenta/cyan slots get the wallpaper's own accents so prompts match the shell
+    term["color4"], term["color5"] = c["primary"], c["tertiary"]
+
+    shell = {
+        "bg": c["surface"], "fg": c["on_surface"], "dim": c["outline"], "accent": c["primary"],
+        "surface": c["surface_container_high"], "surface2": c["surface_container_highest"],
+        "red": c["error"], "led": led(c["source_color"]),
+    }
+    return shell, term
+
+
+# ---------- writers ----------
+def write(path, text):
+    """Write only when the content changed; returns True if it did."""
+    if path.exists() and path.read_text() == text:
+        return False
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+    return True
+
+
+def run(cmd, timeout=90):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if r.returncode:
+            log(" ".join(cmd[:3]), "failed:", (r.stderr or r.stdout).strip().splitlines()[-1:])
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(cmd[0], "error:", e)
+        return False
+
+
+def apply_rgb(color):
+    if shutil.which("openrgb"):
+        run(["openrgb", "--noautoconnect", "-d", MOUSE, "-m", "Custom", "-c", color])
+    if Path(SK80CTL).exists():
+        run([SK80CTL, "lighting", "--mode", "static", "--color", color])
+
+
+def main():
+    image = sys.argv[1] if len(sys.argv) > 1 else (WALL_STATE.read_text().strip() if WALL_STATE.exists() else "")
+    if not image or not Path(image).is_file():
+        sys.exit(f"wallcolors: no such image: {image!r}")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    # one run at a time: rapid wallpaper clicks queue up instead of fighting over USB
+    lock = open(OUT / ".lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+
+    shell, term = build(matugen(image))
+    write(OUT / "colors.json", json.dumps(shell, indent=2) + "\n")
+
+    kitty = "# generated by wallcolors from %s\n" % image + "".join(f"{k} {v}\n" for k, v in term.items())
+    if write(OUT / "kitty.conf", kitty):
+        subprocess.run(["pkill", "-USR1", "-x", "kitty"], capture_output=True)
+
+    a, i = shell["accent"].lstrip("#"), term["inactive_border_color"].lstrip("#")
+    hypr = f'-- generated by wallcolors\nreturn {{ active = "rgba({a}ee)", inactive = "rgba({i}88)" }}\n'
+    if write(OUT / "hypr.lua", hypr) and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        subprocess.run(["hyprctl", "reload"], capture_output=True)
+
+    apply_rgb(shell["led"])
+
+
+if __name__ == "__main__":
+    main()

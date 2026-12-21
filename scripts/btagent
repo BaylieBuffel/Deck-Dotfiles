@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Minimal BlueZ pairing agent for the Quickshell Bluetooth menu.
+
+Quickshell's Bluetooth module can start a pairing but does not answer BlueZ's
+pairing questions, and without an agent BlueZ refuses most pairings. This
+registers a "NoInputNoOutput" default agent (the "just works" pairing used by
+headsets, controllers and mice), accepts those requests, and keeps every
+adapter pairable. Services are authorised only for trusted devices; the menu
+marks a device trusted before pairing it.
+
+Started (and restarted) by quickshell/minimal/shell.qml. Logs to stdout.
+Needs only python-gobject (Gio's D-Bus API).
+"""
+import sys
+
+from gi.repository import Gio, GLib
+
+BUS = "org.bluez"
+AGENT_PATH = "/dotfiles/btagent"
+CAPABILITY = "NoInputNoOutput"
+
+AGENT_XML = """
+<node>
+  <interface name="org.bluez.Agent1">
+    <method name="Release"/>
+    <method name="RequestPinCode"><arg type="o" direction="in"/><arg type="s" direction="out"/></method>
+    <method name="DisplayPinCode"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+    <method name="RequestPasskey"><arg type="o" direction="in"/><arg type="u" direction="out"/></method>
+    <method name="DisplayPasskey"><arg type="o" direction="in"/><arg type="u" direction="in"/><arg type="q" direction="in"/></method>
+    <method name="RequestConfirmation"><arg type="o" direction="in"/><arg type="u" direction="in"/></method>
+    <method name="RequestAuthorization"><arg type="o" direction="in"/></method>
+    <method name="AuthorizeService"><arg type="o" direction="in"/><arg type="s" direction="in"/></method>
+    <method name="Cancel"/>
+  </interface>
+</node>
+"""
+
+
+def log(*args):
+    print("btagent:", *args, flush=True)
+
+
+def call(bus, path, iface, method, args=None, reply=None):
+    return bus.call_sync(BUS, path, iface, method, args,
+                         GLib.VariantType(reply) if reply else None,
+                         Gio.DBusCallFlags.NONE, -1, None)
+
+
+def get_prop(bus, path, iface, name):
+    try:
+        return call(bus, path, "org.freedesktop.DBus.Properties", "Get",
+                    GLib.Variant("(ss)", (iface, name)), "(v)").unpack()[0]
+    except GLib.Error:
+        return None
+
+
+def device_name(bus, path):
+    return get_prop(bus, path, "org.bluez.Device1", "Alias") or path
+
+
+def make_pairable(bus, path):
+    if get_prop(bus, path, "org.bluez.Adapter1", "Pairable"):
+        return
+    try:
+        call(bus, path, "org.freedesktop.DBus.Properties", "Set",
+             GLib.Variant("(ssv)", ("org.bluez.Adapter1", "Pairable", GLib.Variant("b", True))))
+        log("made", path, "pairable")
+    except GLib.Error as e:
+        log("could not make", path, "pairable:", e.message)
+
+
+def on_agent_call(bus, _sender, _path, _iface, method, params, invocation):
+    args = params.unpack()
+    dev = args[0] if args else None
+    if method == "RequestPinCode":
+        log("PIN 0000 for", device_name(bus, dev))
+        return invocation.return_value(GLib.Variant("(s)", ("0000",)))
+    if method == "RequestPasskey":
+        log("passkey 0 for", device_name(bus, dev))
+        return invocation.return_value(GLib.Variant("(u)", (0,)))
+    if method == "AuthorizeService":
+        if not get_prop(bus, dev, "org.bluez.Device1", "Trusted"):
+            log("rejected service", args[1], "for untrusted", device_name(bus, dev))
+            return invocation.return_dbus_error("org.bluez.Error.Rejected", "device not trusted")
+    elif method == "RequestConfirmation":
+        log(f"confirmed {args[1]:06d} for", device_name(bus, dev))
+    elif method == "RequestAuthorization":
+        log("authorised pairing for", device_name(bus, dev))
+    elif method in ("DisplayPasskey", "DisplayPinCode"):
+        log("code", args[1], "for", device_name(bus, dev))
+    else:
+        log(method)
+    invocation.return_value(None)
+
+
+def die_with_parent():
+    """Exit when Quickshell exits (or crashes), so restarts never leave a second agent behind."""
+    import ctypes, os, signal
+    PR_SET_PDEATHSIG = 1
+    ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+    if os.getppid() == 1:   # parent already gone before prctl
+        sys.exit(0)
+
+
+def main():
+    die_with_parent()
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    iface = Gio.DBusNodeInfo.new_for_xml(AGENT_XML).interfaces[0]
+    bus.register_object(AGENT_PATH, iface,
+                        lambda *a: on_agent_call(bus, *a[1:]), None, None)
+
+    call(bus, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent",
+         GLib.Variant("(os)", (AGENT_PATH, CAPABILITY)))
+    call(bus, "/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent",
+         GLib.Variant("(o)", (AGENT_PATH,)))
+    log("registered as default agent")
+
+    objects = call(bus, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
+                   None, "(a{oa{sa{sv}}})").unpack()[0]
+    for path, ifaces in objects.items():
+        if "org.bluez.Adapter1" in ifaces:
+            make_pairable(bus, path)
+
+    # adapters that appear later, or get switched back to non-pairable
+    def on_signal(_bus, _sender, path, iface, signal, params):
+        p = params.unpack()
+        if signal == "InterfacesAdded" and "org.bluez.Adapter1" in p[1]:
+            make_pairable(bus, p[0])
+        elif signal == "PropertiesChanged" and p[0] == "org.bluez.Adapter1" and p[1].get("Pairable") is False:
+            make_pairable(bus, path)
+    bus.signal_subscribe(BUS, None, None, None, None, Gio.DBusSignalFlags.NONE, on_signal)
+
+    # quit when bluetoothd goes away; Quickshell restarts us
+    loop = GLib.MainLoop()
+    Gio.bus_watch_name_on_connection(bus, BUS, Gio.BusNameWatcherFlags.NONE,
+                                     None, lambda *_: loop.quit())
+    loop.run()
+    return 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except GLib.Error as e:
+        log("error:", e.message)
+        sys.exit(1)

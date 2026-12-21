@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Rebuilds Quickshell when Qt has been upgraded underneath it.
+#
+# Quickshell uses Qt's private APIs, so a binary built against one Qt version can
+# crash on another ("Quickshell was built against Qt X but the system has updated
+# to Qt Y"). This builds Arch's quickshell package from source against the
+# installed Qt and installs it.
+#
+#   qs-rebuild            as the user: rebuild if needed (asks for sudo to install)
+#   qs-rebuild --force    as the user: rebuild even if the versions match
+#   qs-rebuild --check    print the versions; exit 1 if a rebuild is needed
+#
+# Run by the pacman hook (installed by install.sh) after every qt6-base upgrade:
+#   qs-rebuild --hook USER     (root) start the worker in the background and return,
+#                              since pacman holds its lock until hooks finish
+#   qs-rebuild --worker USER   (root) wait for pacman, build as USER, install
+# Logs of an automatic rebuild: journalctl -u qs-rebuild
+set -euo pipefail
+
+PKG_REPO=https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git
+
+qt_installed() { pacman -Q qt6-base | awk '{print $2}' | cut -d- -f1; }
+# Quickshell embeds the Qt version it was compiled against (QT_VERSION_STR)
+qt_built() { strings -n 4 /usr/bin/quickshell | grep -m1 -xE '6\.[0-9]+\.[0-9]+' || true; }
+needs_rebuild() { [[ "$(qt_built)" != "$(qt_installed)" ]]; }
+
+# Build the package as the current (non-root) user; prints the package path
+build() {
+    local src="$HOME/.local/src/quickshell-pkg"
+    if [[ -d "$src/.git" ]]; then
+        git -C "$src" fetch -q origin
+        git -C "$src" reset -q --hard origin/HEAD
+    else
+        mkdir -p "$(dirname "$src")"
+        git clone -q "$PKG_REPO" "$src"
+    fi
+    cd "$src"
+    # A higher pkgrel than the repo's (CachyOS uses 1.1) so pacman keeps ours,
+    # but lower than the repo's next real release (2), which then replaces it.
+    sed -i -E 's/^pkgrel=([0-9]+)$/pkgrel=\1.99/' PKGBUILD
+    rm -f ./*.pkg.tar.zst
+    # --nodeps: no sudo here; install.sh installs the build deps (cli11 etc.)
+    makepkg -f --nodeps --noconfirm >&2
+    ls "$src"/quickshell-[0-9]*.pkg.tar.zst | grep -v debug | head -1
+}
+
+notify() {   # notify USER MESSAGE (from root)
+    local user="$1" uid; uid="$(id -u "$user")"
+    runuser -u "$user" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        notify-send -a Quickshell "Quickshell rebuild" "$2" 2>/dev/null || true
+}
+
+case "${1:-}" in
+    --check)
+        echo "Quickshell built against Qt $(qt_built), installed Qt $(qt_installed)"
+        ! needs_rebuild ;;
+
+    --hook)
+        user="${2:?usage: qs-rebuild --hook USER}"
+        needs_rebuild || exit 0
+        echo "Qt changed: rebuilding Quickshell in the background (journalctl -u qs-rebuild)"
+        systemd-run --quiet --no-block --collect --unit=qs-rebuild \
+            "$(readlink -f "$0")" --worker "$user" ;;
+
+    --worker)
+        user="${2:?usage: qs-rebuild --worker USER}"
+        while [[ -e /var/lib/pacman/db.lck ]]; do sleep 5; done
+        needs_rebuild || exit 0
+        notify "$user" "Qt was upgraded, rebuilding Quickshell…"
+        home="$(getent passwd "$user" | cut -d: -f6)"
+        if pkg="$(runuser -u "$user" -- env HOME="$home" "$(readlink -f "$0")" --build)" \
+           && pacman -U --noconfirm "$pkg"; then
+            notify "$user" "Done. Restart the shell with SUPER+SHIFT+R."
+        else
+            notify "$user" "Rebuild failed, see: journalctl -u qs-rebuild"
+            exit 1
+        fi ;;
+
+    --build) build ;;
+
+    ""|--force)
+        [[ $EUID -ne 0 ]] || { echo "Run as your user, not root" >&2; exit 1; }
+        if [[ "${1:-}" != --force ]] && ! needs_rebuild; then
+            echo "Quickshell already matches Qt $(qt_installed)"; exit 0
+        fi
+        pkg="$(build)"
+        sudo pacman -U --noconfirm "$pkg"
+        echo "Installed. Restart the shell with SUPER+SHIFT+R." ;;
+
+    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
