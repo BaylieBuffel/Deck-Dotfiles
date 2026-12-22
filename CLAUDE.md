@@ -12,7 +12,7 @@ Edit config files in this repo directly, since they are symlinked into the live 
 |---|---|
 | `hypr/*.lua` (each file separately) | `~/.config/hypr/` |
 | `quickshell/minimal/` (whole dir) | `~/.config/quickshell/minimal` |
-| `scripts/wallcolors`, `scripts/btagent` | `~/.local/bin/` |
+| `scripts/wallcolors`, `scripts/btagent`, `scripts/steamradial` | `~/.local/bin/` |
 
 Consequences: a new QML file in `quickshell/minimal/` is live immediately, but a new `hypr/*.lua` file needs `./install.sh` re-run, and a new script needs its own `link` line added to `install.sh`. A new runtime dependency belongs in the `PKGS` array in `install.sh` (pacman packages).
 
@@ -58,6 +58,7 @@ Deck-specific: the built-in panel `eDP-1` is portrait and rotated with `transfor
 
 Helper processes started by `shell.qml`:
 - `btagent` (Python, python-gobject): BlueZ "NoInputNoOutput" default pairing agent, since Quickshell can start pairings but can't answer them. Restarted after 5 s if it exits, and dies with its parent via `PR_SET_PDEATHSIG`. It only authorises services for trusted devices; `BluetoothMenu` marks a device trusted before pairing.
+- `steamradial` (Python, python-websockets): Steam only draws Steam Input radial menus inside games and Big Picture, so with the desktop layout they work but are invisible. This hooks the menu class in Steam's UI through its local debugging port (127.0.0.1:8080, open because Decky Loader creates `~/.steam/steam/.cef-enable-remote-debugging`) and prints the menu state as JSON lines; `RadialMenu.qml` draws it, click-through. It only reports, Steam still handles the input. A Steam update can break it (look for `steamradial: attached to Steam` in the `qs -c minimal` output); touch menus and hotbars aren't drawn.
 - `cava -p cava.conf`, only while music plays, feeding `Visualizer.qml` (14 bars, values 0 to 100 separated by `;`).
 - `cliphist` for `ClipboardMenu` (Hyprland's autostart runs `wl-paste --watch cliphist store`).
 

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Report Steam Input's desktop radial menu, so the shell can draw it.
+
+Steam only draws radial menus inside a game's overlay or Big Picture. With the desktop
+layout it tracks the menu (selections work) but has no window to show it in. This reads the
+menu state from Steam's own UI over its local debugging port (127.0.0.1:8080, which Decky
+Loader turns on) and prints one JSON object per line:
+
+  {"active": true, "item": 3, "x": 0.4, "y": 0.9, "menu": {...}}   "menu" only when it opens
+  {"active": false}
+
+x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml).
+Waits quietly while Steam isn't running.
+"""
+import ctypes
+import json
+import signal
+import sys
+import time
+import urllib.request
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
+
+PORT = 8080
+DESKTOP_APPID = 413080  # Steam's id for the desktop layout; games draw their own menus
+
+# One function from each loaded module: their scopes lead to the menu class, which isn't exported
+FUNCTIONS_JS = r"""(async () => {
+  const urls = performance.getEntriesByType('resource').map(r => r.name)
+    .filter(n => /steamloopback\.host\/.*\.js(\?|$)/.test(n));
+  const out = [];
+  for (const u of urls) try {
+    const f = Object.values(await import(u)).find(v =>
+      typeof v === 'function' && !/native code/.test(Function.prototype.toString.call(v)));
+    if (f) out.push(f);
+  } catch (e) {}
+  return out;
+})()"""
+
+# Wraps the menu's update method: Steam's own code runs first, then the state is reported
+INSTALL_JS = r"""function(appid, ...vars) {
+  let cls, store;
+  for (const v of vars) try {
+    if (typeof v === 'function' && v.prototype && Object.hasOwn(v.prototype, 'updateTouchMenuState')) cls = v;
+    else if (typeof v === 'object' && 'ActiveTouchMenus' in v) store = v;
+  } catch (e) {}
+  if (!cls || !store) return false;
+  const orig = window.__qsRadial?.orig ?? cls.prototype.updateTouchMenuState;
+  clearInterval(window.__qsRadial?.timer);
+  const st = window.__qsRadial = { cls, store, orig, timer: 0, menu: null, item: -1, time: 0 };
+  const send = o => window.qsRadialEvent(JSON.stringify(o));
+  st.close = () => {
+    clearInterval(st.timer);
+    if (st.menu) { st.menu = null; send({ active: false }); }
+  };
+  cls.prototype.updateTouchMenuState = function(e) {
+    const ret = orig.apply(this, arguments);
+    try {
+      const s = this.MenuSettings;
+      if (s.appID !== appid || s.menu_style !== 1) return ret;
+      if (!e.bActive) { if (st.menu === this) st.close(); return ret; }
+      const item = this.ActiveMenuItem, now = performance.now(), opened = st.menu !== this;
+      if (!opened && item === st.item && now - st.time < 16) return ret;
+      const msg = { active: true, item, x: e.x / 1000, y: e.y / 1000 };
+      if (opened) {
+        st.close();
+        st.menu = this;
+        // a menu removed while open (layout switch) never reports that it closed
+        st.timer = setInterval(() => {
+          if (!st.store.ActiveTouchMenus.includes(st.menu)) st.close();
+        }, 500);
+        msg.menu = { x: s.x_position, y: s.y_position, scale: s.scale, opacity: s.opacity,
+          keys: s.popup_keys.map(k => ({ idx: k.key_idx, bound: k.bound, label: k.label,
+            description: k.description, fg: k.color_foreground, bg: k.color_background })) };
+      }
+      st.item = item; st.time = now;
+      send(msg);
+    } catch (err) {}
+    return ret;
+  };
+  return true;
+}"""
+
+REMOVE_JS = """(() => { const s = window.__qsRadial; if (!s) return;
+  clearInterval(s.timer); s.cls.prototype.updateTouchMenuState = s.orig; delete window.__qsRadial; })()"""
+
+
+def emit(line):
+    print(line, flush=True)
+
+
+class Page:
+    def __init__(self, ws):
+        self.ws, self.id = ws, 0
+
+    def handle(self, msg):
+        if msg.get("method") == "Runtime.bindingCalled" and msg["params"]["name"] == "qsRadialEvent":
+            emit(msg["params"]["payload"])
+
+    def call(self, method, **params):
+        self.id += 1
+        self.ws.send(json.dumps({"id": self.id, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv(timeout=20))
+            if msg.get("id") == self.id:
+                if "error" in msg:
+                    raise RuntimeError(msg["error"].get("message"))
+                return msg["result"]
+            self.handle(msg)
+
+    def props(self, object_id):
+        return self.call("Runtime.getProperties", objectId=object_id, ownProperties=True)
+
+    def install(self):
+        """Hook the radial menu class. False if Steam's UI hasn't loaded it (yet)."""
+        self.call("Runtime.addBinding", name="qsRadialEvent")
+        try:
+            fns = self.call("Runtime.evaluate", expression=FUNCTIONS_JS, awaitPromise=True,
+                            objectGroup="qs")["result"]
+            if "objectId" not in fns:
+                return False
+            for fn in self.props(fns["objectId"])["result"]:
+                fid = fn.get("value", {}).get("objectId")
+                if not fn["name"].isdigit() or not fid:
+                    continue
+                for ip in self.props(fid).get("internalProperties", []):
+                    if ip["name"] == "[[Scopes]]" and self.try_scopes(ip["value"]["objectId"]):
+                        return True
+            return False
+        finally:
+            self.call("Runtime.releaseObjectGroup", objectGroup="qs")
+
+    def try_scopes(self, scopes_id):
+        for scope in self.props(scopes_id)["result"]:
+            if "Module" not in scope["value"].get("description", ""):
+                continue
+            sid = scope["value"]["objectId"]
+            ids = [v["value"]["objectId"] for v in self.props(sid)["result"]
+                   if v.get("value", {}).get("objectId")]
+            args = [{"value": DESKTOP_APPID}] + [{"objectId": i} for i in ids]
+            res = self.call("Runtime.callFunctionOn", objectId=sid, functionDeclaration=INSTALL_JS,
+                            arguments=args, returnByValue=True)
+            if res["result"].get("value") is True:
+                return True
+        return False
+
+    def run(self):
+        while not self.install():
+            time.sleep(5)
+        print("steamradial: attached to Steam", file=sys.stderr, flush=True)
+        try:
+            while True:
+                try:
+                    self.handle(json.loads(self.ws.recv(timeout=30)))
+                except TimeoutError:
+                    # Steam's UI reloads now and then, which drops the hook
+                    alive = self.call("Runtime.evaluate", expression="!!window.__qsRadial")
+                    if not alive["result"].get("value"):
+                        return
+        except SystemExit:
+            self.call("Runtime.evaluate", expression=REMOVE_JS)
+            raise
+
+
+def main():
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    while True:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=3) as r:
+                pages = json.load(r)
+            url = next((p["webSocketDebuggerUrl"] for p in pages
+                        if p.get("title") == "SharedJSContext"), None)
+            if url:
+                with connect(url, max_size=None) as ws:
+                    Page(ws).run()
+        except (OSError, ValueError, KeyError, RuntimeError, WebSocketException):
+            pass  # Steam not running, starting up or closing
+        emit('{"active": false}')
+        time.sleep(5)
+
+
+main()

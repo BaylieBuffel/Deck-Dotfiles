@@ -182,6 +182,32 @@ ShellRoot {
     }
     Timer { id: btAgentRestart; interval: 5000; onTriggered: btAgent.running = true }
 
+    // ---- Steam radial menu ----
+    // Steam doesn't draw its desktop layout's radial menu, so steamradial (Dotfiles/scripts)
+    // reports it and RadialMenu.qml draws it. Null while closed.
+    property var radialMenu: null
+    property string radialScreen: ""
+    property int radialItem: -1
+    property real radialX: 0
+    property real radialY: 0
+    Process {
+        id: steamRadial
+        running: true
+        command: [root.home + "/.local/bin/steamradial"]
+        stdout: SplitParser {
+            onRead: line => {
+                let m
+                try { m = JSON.parse(line) } catch (e) { return }
+                if (!m.active) { root.radialMenu = null; return }
+                root.radialItem = m.item; root.radialX = m.x; root.radialY = m.y
+                if (m.menu) { root.radialScreen = root.focusedScreen(); root.radialMenu = m.menu }
+            }
+        }
+        stderr: SplitParser { onRead: line => console.log(line) }
+        onExited: { root.radialMenu = null; steamRadialRestart.start() }
+    }
+    Timer { id: steamRadialRestart; interval: 5000; onTriggered: steamRadial.running = true }
+
     // `qs -c minimal ipc call bluetooth toggle`  (opens under the icon on the focused screen), `... power`
     IpcHandler {
         target: "bluetooth"
@@ -307,6 +333,16 @@ ShellRoot {
             button: btButton
             visible: root.popup === "bluetooth" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
+          }
+
+          RadialMenu {
+            screen: perScreen.modelData
+            theme: root
+            menu: root.radialMenu
+            item: root.radialItem
+            stickX: root.radialX
+            stickY: root.radialY
+            visible: !!root.radialMenu && root.radialScreen === perScreen.modelData.name
           }
 
           MediaPanel {

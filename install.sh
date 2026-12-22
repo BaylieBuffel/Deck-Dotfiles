@@ -14,7 +14,7 @@ say() { printf '\e[1;34m::\e[0m %s\n' "$*"; }
 PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
       matugen openrgb python-pyusb cava
-      bluez bluez-utils python-gobject
+      bluez bluez-utils python-gobject python-websockets
       # dark theme for apps (section "Dark theme" below)
       xdg-desktop-portal-gtk breeze breeze-gtk plasma-integration kconfig
       # to rebuild Quickshell after Qt upgrades (scripts/qs-rebuild)
@@ -57,6 +57,7 @@ done
 link "$DOTS/quickshell/minimal"    "$CFG/quickshell/minimal"
 link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
+link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
 
 # Terminal colours from the wallpaper (written by wallcolors)
 KITTY_INC='include ~/.local/state/wallcolors/kitty.conf'
