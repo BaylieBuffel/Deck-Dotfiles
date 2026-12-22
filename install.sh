@@ -15,6 +15,7 @@ PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
       matugen openrgb python-pyusb cava
       bluez bluez-utils python-gobject python-websockets
+      neovim
       # dark theme for apps (section "Dark theme" below)
       xdg-desktop-portal-gtk breeze breeze-gtk plasma-integration kconfig
       # to rebuild Quickshell after Qt upgrades (scripts/qs-rebuild)
@@ -86,6 +87,17 @@ if [[ -z "$SCHEME" ]] || ! [[ -f "$HOME/.local/share/color-schemes/$SCHEME.color
     say "Applied Breeze Dark colours for Qt apps"
 fi
 say "Dark theme set for GTK and Qt apps"
+
+# Default editor: nvim. hypr/env.lua sets EDITOR/VISUAL for the Hyprland session; the fish
+# universal variables cover shells started outside it (SSH, TTY, Plasma). Programs that
+# ignore both run "vi", which Arch's vim package doesn't provide, so point that at nvim too.
+if command -v fish &>/dev/null; then
+    fish -c 'set -Ux EDITOR /usr/bin/nvim; set -Ux VISUAL /usr/bin/nvim'
+fi
+if ! command -v vi &>/dev/null; then
+    sudo ln -s /usr/bin/nvim /usr/local/bin/vi
+    say "Linked vi to nvim"
+fi
 
 # Steam start menu entry that preloads extest (same reason as in autostart.lua).
 # Generated from the system entry, so rerunning picks up Steam's own changes.
