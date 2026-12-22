@@ -1,5 +1,5 @@
 //@ pragma UseQApplication
-// Minimal Quickshell bar: start menu + workspaces + music (visualizer, controls) | clock | tray + wallpaper + bluetooth + memory + volume/audio menu + battery
+// Minimal Quickshell bar: start menu + workspaces + music (visualizer, controls) | clock | tray + notifications + memory + battery + quick access menu
 // Also draws the desktop wallpaper (Wallpaper.qml) and its picker (WallpaperPicker.qml).
 import QtQuick
 import QtQuick.Layouts
@@ -8,6 +8,7 @@ import Quickshell.Bluetooth
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import Quickshell.Services.Notifications
 import Quickshell.Services.Pipewire
 import Quickshell.Services.UPower
 import Quickshell.Services.SystemTray
@@ -117,7 +118,8 @@ ShellRoot {
         }
     }
 
-    // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds" or "") and on which screen.
+    // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds",
+    // "notifications", "screenshot", "quick", "wifi" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
     property string popupScreen: ""
@@ -271,6 +273,172 @@ ShellRoot {
         function close(): void { root.closePopup() }
     }
 
+    // ---- Notifications ----
+    // This is the desktop's notification server. Every notification stays in the history
+    // (trackedNotifications) until it is dismissed here or closed by its app; `toastIds` are
+    // the ones also showing as popups right now. The history is lost when the shell restarts.
+    property var toastIds: []
+    property string toastScreen: ""
+    property var notificationTimes: ({})   // id -> Date it arrived
+    property int unread: 0
+    property bool dnd: false
+    readonly property string dndState: stateHome + "/quickshell-minimal/dnd"
+    readonly property var notifications: notificationServer.trackedNotifications.values.slice().reverse()
+    readonly property var toasts: notifications.filter(n => n && toastIds.includes(n.id)).slice(0, 4)
+
+    NotificationServer {
+        id: notificationServer
+        keepOnReload: true
+        bodyMarkupSupported: true
+        actionsSupported: true
+        imageSupported: true
+        persistenceSupported: true
+        onNotification: n => {
+            const urgent = n.urgency === NotificationUrgency.Critical
+            const panelOpen = root.popup === "notifications"
+            // transient = popup only, so there is nothing to do with it when popups are off
+            if (n.transient && ((root.dnd && !urgent) || panelOpen)) return
+            n.tracked = true
+            if (n.lastGeneration) return   // carried over from before a config reload
+            root.notificationTimes = Object.assign({}, root.notificationTimes, { [n.id]: new Date() })
+            if (panelOpen) return
+            root.unread++
+            if (!root.dnd || urgent) {
+                if (!root.toasts.length) root.toastScreen = root.focusedScreen()
+                root.toastIds = root.toastIds.concat(n.id)
+            }
+            // keep the history bounded
+            const all = notificationServer.trackedNotifications.values
+            if (all.length > 100) all[0].dismiss()
+        }
+    }
+    onNotificationsChanged: {
+        if (unread > notifications.length) unread = notifications.length
+    }
+
+    function hideToast(n) {
+        if (!n) return
+        toastIds = toastIds.filter(id => id !== n.id)
+        if (n.transient) Qt.callLater(expireNotification, n.id)   // later: a click still has to run its action
+    }
+    function expireNotification(id) { notifications.find(n => n.id === id)?.expire() }
+    function clearNotifications() {
+        for (const n of notifications) n.dismiss()
+        toastIds = []
+    }
+    function setDnd(on) {
+        dnd = on
+        if (on) toastIds = []
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$(dirname "$1")" && printf "%s\\n" "$2" > "$1"',
+                                 "sh", dndState, on ? "on" : "off"])
+    }
+    function notificationTime(n) {
+        const t = n ? notificationTimes[n.id] : null
+        if (!t) return ""
+        const min = Math.floor((clock.date - t) / 60000)
+        return min < 1 ? "now" : min < 60 ? min + "m" : Qt.formatDateTime(t, min < 720 ? "HH:mm" : "ddd HH:mm")
+    }
+    onPopupChanged: if (popup === "notifications") { unread = 0; toastIds = [] }
+
+    Process {
+        running: true
+        command: ["cat", root.dndState]
+        stdout: StdioCollector { onStreamFinished: root.dnd = text.trim() === "on" }
+    }
+
+    // `qs -c minimal ipc call notifications toggle` (SUPER+N), `... dnd` (SUPER+SHIFT+N), `... clearAll`
+    IpcHandler {
+        target: "notifications"
+        function toggle(): void { root.togglePopup("notifications", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+        function dnd(): string { root.setDnd(!root.dnd); return root.dnd ? "on" : "off" }
+        function clearAll(): void { root.clearNotifications() }
+    }
+
+    // ---- Brightness ----
+    // Percentages use brightnessctl's -e4 curve, the same as the brightness keys (keys.lua).
+    property string backlight: ""
+    property int brightnessMax: 0
+    property int brightnessRaw: 0
+    property int brightnessWanted: -1      // latest value asked for while brightnessctl was still busy
+    readonly property int brightness: brightnessMax > 0 ? Math.round(Math.pow(brightnessRaw / brightnessMax, 1 / 4) * 100) : 0
+    readonly property string brightnessIcon: brightness > 66 ? "󰃠" : brightness > 33 ? "󰃟" : "󰃞"
+
+    Process {
+        running: true
+        command: ["brightnessctl", "-m", "-c", "backlight"]   // device,class,current,percent,max
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const f = text.trim().split("\n")[0].split(",")
+                if (f.length < 5) return
+                root.brightnessRaw = Number(f[2]); root.brightnessMax = Number(f[4]); root.backlight = f[0]
+            }
+        }
+    }
+    FileView {
+        id: brightnessFile
+        path: root.backlight ? "/sys/class/backlight/" + root.backlight + "/brightness" : ""
+        watchChanges: true                 // the keys and other programs change it too
+        onFileChanged: reload()
+        onLoaded: if (!brightnessSetter.running) root.brightnessRaw = Number(text())
+    }
+    Process {
+        id: brightnessSetter
+        onExited: {
+            if (root.brightnessWanted >= 0) { const p = root.brightnessWanted; root.brightnessWanted = -1; root.setBrightness(p) }
+            else brightnessFile.reload()
+        }
+    }
+    // Never below 10%, so the screen can't be made unreadable from the slider
+    function setBrightness(percent) {
+        if (!backlight) return
+        const p = Math.max(10, Math.min(100, Math.round(percent)))
+        brightnessRaw = Math.round(Math.pow(p / 100, 4) * brightnessMax)
+        if (brightnessSetter.running) { brightnessWanted = p; return }
+        brightnessSetter.command = ["brightnessctl", "-q", "-c", "backlight", "-e4", "-n2", "set", p + "%"]
+        brightnessSetter.running = true
+    }
+
+    // `qs -c minimal ipc call brightness set 60`, `... get`  (the slider is in QuickMenu)
+    IpcHandler {
+        target: "brightness"
+        function set(percent: int): void { root.setBrightness(percent) }
+        function get(): int { return root.brightness }
+    }
+
+    // ---- Night light ----
+    // On while hyprsunset runs; it dies with the shell. The tile is hidden if it isn't installed.
+    property bool nightLightAvailable: false
+    readonly property bool nightLight: nightLightProcess.running
+    function setNightLight(on) { nightLightProcess.running = on }
+    Process {
+        running: true
+        command: ["sh", "-c", "command -v hyprsunset"]
+        onExited: code => root.nightLightAvailable = code === 0
+    }
+    Process { id: nightLightProcess; command: ["hyprsunset", "-t", "4000"] }
+
+    // `qs -c minimal ipc call wifi toggle`
+    IpcHandler {
+        target: "wifi"
+        function toggle(): void { root.togglePopup("wifi", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+    }
+
+    // `qs -c minimal ipc call quick toggle` (SUPER+A)
+    IpcHandler {
+        target: "quick"
+        function toggle(): void { root.togglePopup("quick", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+    }
+
+    // `qs -c minimal ipc call screenshot toggle` (SUPER+SHIFT+S)
+    IpcHandler {
+        target: "screenshot"
+        function toggle(): void { root.togglePopup("screenshot", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+    }
+
     Variants {
         model: Quickshell.screens
 
@@ -330,7 +498,7 @@ ShellRoot {
           BluetoothMenu {
             theme: root
             bar: barWindow
-            button: btButton
+            button: quickButton
             visible: root.popup === "bluetooth" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
           }
@@ -356,8 +524,50 @@ ShellRoot {
           AudioMenu {
             theme: root
             bar: barWindow
-            button: volButton
+            button: quickButton
             visible: root.popup === "audio" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+          }
+
+          NotificationPopups {
+            screen: perScreen.modelData
+            theme: root
+            toasts: root.toasts
+            visible: root.toasts.length > 0 && root.toastScreen === perScreen.modelData.name
+          }
+
+          NotificationPanel {
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            button: bellButton
+            notifications: root.notifications
+            visible: root.popup === "notifications" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+          }
+
+          WifiMenu {
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            button: quickButton
+            visible: root.popup === "wifi" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+          }
+
+          QuickMenu {
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            visible: root.popup === "quick" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+          }
+
+          ScreenshotMenu {
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            visible: root.popup === "screenshot" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
           }
 
@@ -570,44 +780,23 @@ ShellRoot {
                     }
                 }
 
-                // Wallpaper picker button
+                // Notifications: click opens the history, right click toggles do not disturb
                 Text {
-                    readonly property bool open: root.popup === "wallpaper" && root.popupScreen === barWindow.modelData.name
-                    text: "󰸉"
-                    color: open || wallArea.containsMouse ? root.accent : root.fg
+                    id: bellButton
+                    readonly property bool open: root.popup === "notifications" && root.popupScreen === barWindow.modelData.name
+                    text: (root.dnd ? "󰂛" : "󰂚") + (root.unread ? " " + root.unread : "")
+                    color: open || bellArea.containsMouse || (root.unread && !root.dnd) ? root.accent
+                           : root.dnd ? root.dim : root.fg
                     font { family: root.font; pixelSize: 14 }
 
                     MouseArea {
-                        id: wallArea
-                        anchors { fill: parent; margins: -4 }
-                        hoverEnabled: true
-                        onClicked: root.togglePopup("wallpaper", barWindow.modelData.name)
-                    }
-                }
-
-                // Bluetooth: click opens the device menu, right click toggles power
-                Text {
-                    id: btButton
-                    readonly property var adapter: Bluetooth.defaultAdapter
-                    readonly property bool open: root.popup === "bluetooth" && root.popupScreen === barWindow.modelData.name
-                    readonly property var connected: adapter?.devices?.values.filter(d => d.connected) ?? []
-                    visible: !!adapter
-                    text: !adapter?.enabled ? "󰂲" : connected.length ? "󰂱" : "󰂯"
-                    color: open || btArea.containsMouse ? root.accent
-                           : !adapter?.enabled ? root.dim : root.fg
-                    font { family: root.font; pixelSize: 14 }
-
-                    MouseArea {
-                        id: btArea
+                        id: bellArea
                         anchors { fill: parent; margins: -4 }
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: mouse => {
-                            if (mouse.button === Qt.RightButton) {
-                                btButton.adapter.enabled = !btButton.adapter.enabled
-                                return
-                            }
-                            root.togglePopup("bluetooth", barWindow.modelData.name)
+                            if (mouse.button === Qt.RightButton) root.setDnd(!root.dnd)
+                            else root.togglePopup("notifications", barWindow.modelData.name)
                         }
                     }
                 }
@@ -625,33 +814,6 @@ ShellRoot {
                     font { family: root.font; pixelSize: 13 }
                 }
 
-                // Volume: click opens the audio device menu, right click mutes, scroll changes volume
-                Text {
-                    id: volButton
-                    readonly property var audio: Pipewire.defaultAudioSink?.audio
-                    readonly property bool open: root.popup === "audio" && root.popupScreen === barWindow.modelData.name
-                    visible: !!audio
-                    text: !audio ? "" : audio.muted ? "󰝟 mute"
-                          : "󰕾 " + Math.round(audio.volume * 100) + "%"
-                    color: open || volArea.containsMouse ? root.accent : audio?.muted ? root.dim : root.fg
-                    font { family: root.font; pixelSize: 13 }
-
-                    MouseArea {
-                        id: volArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.RightButton) parent.audio.muted = !parent.audio.muted
-                            else root.togglePopup("audio", barWindow.modelData.name)
-                        }
-                        onWheel: wheel => {
-                            const a = parent.audio
-                            a.volume = Math.max(0, Math.min(1, a.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05)))
-                        }
-                    }
-                }
-
                 Text {
                     readonly property var bat: UPower.displayDevice
                     readonly property int pct: Math.round(bat.percentage * 100)
@@ -665,6 +827,22 @@ ShellRoot {
                     text: (charging ? "󰂄 " : pct > 60 ? "󰁹 " : pct > 20 ? "󰁾 " : "󰂃 ") + pct + "%"
                     color: !charging && pct <= 20 ? root.red : root.fg
                     font { family: root.font; pixelSize: 13 }
+                }
+
+                // Quick access menu (also has Bluetooth, volume, brightness and the wallpaper picker)
+                Text {
+                    id: quickButton
+                    readonly property bool open: root.popup === "quick" && root.popupScreen === barWindow.modelData.name
+                    text: "󰘮"
+                    color: open || quickArea.containsMouse ? root.accent : root.fg
+                    font { family: root.font; pixelSize: 15 }
+
+                    MouseArea {
+                        id: quickArea
+                        anchors { fill: parent; margins: -6 }
+                        hoverEnabled: true
+                        onClicked: root.togglePopup("quick", barWindow.modelData.name)
+                    }
                 }
             }
           }

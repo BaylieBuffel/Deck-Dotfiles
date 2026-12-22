@@ -16,6 +16,10 @@ PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
       matugen openrgb python-pyusb cava
       bluez bluez-utils python-gobject python-websockets
       neovim
+      # screenshots (scripts/screenshot)
+      libnotify satty jq xdg-user-dirs
+      # quick access menu: Wi-Fi, power mode, night light
+      networkmanager power-profiles-daemon hyprsunset
       # dark theme for apps (section "Dark theme" below)
       xdg-desktop-portal-gtk breeze breeze-gtk plasma-integration kconfig
       # to rebuild Quickshell after Qt upgrades (scripts/qs-rebuild)
@@ -59,6 +63,7 @@ link "$DOTS/quickshell/minimal"    "$CFG/quickshell/minimal"
 link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
 link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
+link "$DOTS/scripts/screenshot"     "$HOME/.local/bin/screenshot"
 
 # Terminal colours from the wallpaper (written by wallcolors)
 KITTY_INC='include ~/.local/state/wallcolors/kitty.conf'

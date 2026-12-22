@@ -57,7 +57,16 @@ bind(mod .. " + SHIFT + W", "Wallpaper picker", hl.dsp.exec_cmd("qs -c minimal i
 bind(mod .. " + C", "Open Claude", hl.dsp.exec_cmd(claude_desktop))
 bind(mod .. " + E", "Open file manager", hl.dsp.exec_cmd(files))
 bind(mod .. " + F", "Toggle fullscreen", hl.dsp.window.fullscreen({ action = "toggle" }))
-bind("Print", "Screenshot region", hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy'))
+bind(mod .. " + A", "Quick access menu", hl.dsp.exec_cmd("qs -c minimal ipc call quick toggle"))
+bind(mod .. " + N", "Notifications", hl.dsp.exec_cmd("qs -c minimal ipc call notifications toggle"))
+bind(mod .. " + SHIFT + N", "Do not disturb", hl.dsp.exec_cmd("qs -c minimal ipc call notifications dnd"))
+
+-- Screenshots (scripts/screenshot): saved to ~/Pictures/Screenshots and copied
+local screenshot = home .. "/.local/bin/screenshot "
+bind("Print", "Screenshot region", hl.dsp.exec_cmd(screenshot .. "region"))
+bind("SHIFT + Print", "Screenshot screen", hl.dsp.exec_cmd(screenshot .. "screen"))
+bind("ALT + Print", "Screenshot window", hl.dsp.exec_cmd(screenshot .. "window"))
+bind(mod .. " + SHIFT + S", "Screenshot menu", hl.dsp.exec_cmd("qs -c minimal ipc call screenshot toggle"))
 
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
 	bind(mod .. " + " .. dir, "Focus " .. dir, hl.dsp.focus({ direction = dir }))

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Takes a screenshot, saves it to ~/Pictures/Screenshots, copies it to the clipboard and
+# sends a notification: click it to draw on the picture (satty), or use its buttons.
+#
+#   screenshot region|window|screen [DELAY_SECONDS]
+#
+# window: click one of the visible windows (taken right away if there is only one).
+# screen: the monitor that has focus. DELAY counts after the region/window is picked.
+set -euo pipefail
+
+mode="${1:-region}"
+delay="${2:-0}"
+dir="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots"
+
+pidof -q slurp && exit 0   # already picking
+
+accent="$(jq -r '.accent // empty' "${XDG_STATE_HOME:-$HOME/.local/state}/wallcolors/colors.json" 2>/dev/null || true)"
+[[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] || accent="#89b4fa"
+pick=(slurp -b 00000066 -c "${accent}ff" -w 2)
+
+# "x,y wxh" of every window on a workspace that is showing on some monitor
+windows() {
+    local shown
+    shown="$(hyprctl monitors -j | jq -c '[.[] | .activeWorkspace.id, .specialWorkspace.id | numbers]')"
+    hyprctl clients -j | jq -r --argjson shown "$shown" \
+        '.[] | select(.mapped and (.hidden | not) and (.workspace.id | IN($shown[])))
+             | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"'
+}
+
+case "$mode" in
+    region)
+        area="$("${pick[@]}")" || exit 0
+        target=(-g "$area") ;;
+    window)
+        list="$(windows)"
+        [[ -n "$list" ]] || { notify-send -a Screenshot "No window to capture"; exit 0; }
+        if [[ "$(wc -l <<<"$list")" -eq 1 ]]; then area="$list"
+        else area="$("${pick[@]}" -r <<<"$list")" || exit 0; fi
+        target=(-g "$area") ;;
+    screen)
+        target=(-o "$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .name')") ;;
+    *)
+        echo "usage: screenshot region|window|screen [DELAY_SECONDS]" >&2; exit 2 ;;
+esac
+
+sleep "$delay"
+mkdir -p "$dir"
+file="$dir/Screenshot_$(date +%Y-%m-%d_%H-%M-%S).png"
+if ! grim "${target[@]}" "$file"; then
+    notify-send -a Screenshot -u critical "Screenshot failed"
+    exit 1
+fi
+wl-copy --type image/png < "$file"
+
+# Waits for a click for as long as the notification is in the history (2 hours at most)
+action="$(timeout 2h notify-send -a Screenshot -h "string:image-path:file://$file" \
+    -A default=Edit -A edit=Edit -A folder="Open folder" -A delete=Delete \
+    "Screenshot saved" "Copied to the clipboard" || true)"
+case "$action" in
+    default|edit) exec satty --filename "$file" --output-filename "${file%.png}-edited.png" --copy-command wl-copy --early-exit ;;
+    folder) exec xdg-open "$dir" ;;
+    delete) exec gio trash "$file" ;;
+esac
