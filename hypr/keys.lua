@@ -43,10 +43,10 @@ end
 
 bind(mod .. " + Return", "Open terminal", hl.dsp.exec_cmd(terminal))
 bind(mod .. " + Q", "Close window", hl.dsp.window.close())
+bind(mod .. " + SHIFT + Q", "Kill window", hl.dsp.window.kill())
 bind(mod .. " + R", "Open launcher", hl.dsp.exec_cmd(menu))
 bind(mod .. " + V", "Toggle floating", hl.dsp.window.float({ action = "toggle" }))
 bind(mod .. " + J", "Toggle split", hl.dsp.layout("togglesplit"))
-bind(mod .. " + M", "Exit Hyprland", hl.dsp.exec_cmd("hyprctl dispatch 'hl.dsp.exit()'"))
 bind(mod .. " + SHIFT + M", "Switch to Plasma", hl.dsp.exec_cmd(home .. "/.local/bin/switch-to-plasma"))
 bind(mod .. " + SHIFT + R", "Restart bar", hl.dsp.exec_cmd("pkill -x qs; qs -c minimal"))
 bind(mod .. " + Space", "Start menu", hl.dsp.exec_cmd("qs -c minimal ipc call menu toggle"))
