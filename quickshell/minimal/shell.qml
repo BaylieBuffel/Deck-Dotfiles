@@ -603,7 +603,7 @@ ShellRoot {
                 }
             }
 
-            // Workspaces
+            // Workspaces on this bar's monitor, with the one it is showing highlighted
             Row {
                 id: workspaceRow
                 anchors { left: startButton.right; leftMargin: 8; verticalCenter: parent.verticalCenter }
@@ -615,16 +615,17 @@ ShellRoot {
                     Rectangle {
                         required property HyprlandWorkspace modelData
                         visible: modelData.id > 0   // hide special workspaces
-                        width: modelData.focused ? 28 : 18
+                            && modelData.monitor?.name === barWindow.modelData.name
+                        width: modelData.active ? 28 : 18
                         height: 18
                         radius: 9
-                        color: modelData.focused ? root.accent : root.surface
+                        color: modelData.active ? root.accent : root.surface
                         Behavior on width { NumberAnimation { duration: 150 } }
 
                         Text {
                             anchors.centerIn: parent
                             text: modelData.id
-                            color: modelData.focused ? root.bg : root.fg
+                            color: modelData.active ? root.bg : root.fg
                             font { family: root.font; pixelSize: 11; bold: true }
                         }
 
