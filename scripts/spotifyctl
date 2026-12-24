@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+# Spotify Web API helper for the bar's Spotify picker (quickshell/minimal/SpotifyMenu.qml).
+# Music plays on the local spotifyd, which is started if it isn't running.
+#
+#   spotifyctl login CLIENT_ID     log in through the browser (once; lasts about 180 days)
+#   spotifyctl list                JSON: your playlists and recently played songs
+#   spotifyctl search QUERY        JSON: songs, artists, albums and playlists
+#   spotifyctl play URI [CONTEXT]  play a playlist/album/artist, or a song (inside CONTEXT)
+#   spotifyctl resume              carry on where Spotify left off, else the last played song
+#
+# CLIENT_ID is from an app made at https://developer.spotify.com/dashboard (needs Premium), with
+# the redirect URI http://127.0.0.1:8898/callback and "Web API" ticked. No client secret is used.
+# The login is saved in ~/.local/state/spotifyctl/auth.json (readable only by you).
+import base64, fcntl, hashlib, http.server, json, os, re, secrets, socket, subprocess, sys, time
+import urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+PORT = 8898
+REDIRECT = f"http://127.0.0.1:{PORT}/callback"
+SCOPES = ("playlist-read-private playlist-read-collaborative user-read-recently-played "
+          "user-read-playback-state user-modify-playback-state")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "spotifyctl"
+AUTH = STATE / "auth.json"
+
+
+class Error(Exception):
+    def __init__(self, message, status=0, login=False):
+        super().__init__(message)
+        self.status, self.login = status, login
+
+
+def notify(message):
+    subprocess.run(["notify-send", "-a", "Spotify", "Spotify", message], check=False)
+
+
+# ---- Login ----
+def save(auth):
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = AUTH.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump(auth, f)
+    tmp.replace(AUTH)
+
+
+def token_request(client_id, old_refresh="", **fields):
+    data = urllib.parse.urlencode({"client_id": client_id, **fields}).encode()
+    try:
+        with urllib.request.urlopen("https://accounts.spotify.com/api/token", data, timeout=15) as r:
+            t = json.load(r)
+    except urllib.error.HTTPError as e:
+        if b"invalid_grant" in e.read():
+            AUTH.unlink(missing_ok=True)
+            raise Error("Login expired, log in again", login=True)
+        raise Error(f"Spotify login failed (HTTP {e.code})", e.code)
+    save({"client_id": client_id, "access": t["access_token"],
+          "refresh": t.get("refresh_token") or old_refresh,
+          "expires": time.time() + t["expires_in"] - 60})
+    return t["access_token"]
+
+
+def access_token():
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "lock", "w") as lock:   # two refreshes at once could lose the new token
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            auth = json.loads(AUTH.read_text())
+        except (OSError, ValueError):
+            raise Error("Not logged in", login=True)
+        if time.time() < auth["expires"]:
+            return auth["access"]
+        return token_request(auth["client_id"], auth["refresh"],
+                             grant_type="refresh_token", refresh_token=auth["refresh"])
+
+
+def login(client_id):
+    client_id = client_id.strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{32}", client_id):
+        raise Error("That isn't a client ID (32 letters and digits)")
+    verifier, state = secrets.token_urlsafe(64), secrets.token_urlsafe(16)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    answer = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        timeout = 10
+
+        def do_GET(self):
+            url = urllib.parse.urlparse(self.path)
+            q = dict(urllib.parse.parse_qsl(url.query))
+            ok = url.path == "/callback" and secrets.compare_digest(q.get("state", "").encode(), state.encode())
+            if ok:
+                answer.update(q)
+            self.send_response(200 if ok else 404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"Done. You can close this tab." if ok else b"Not found")
+
+        def log_message(self, *args):
+            pass
+
+    try:
+        server = http.server.HTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        raise Error("A login is already waiting in your browser")
+    with server:
+        server.timeout = 5
+        subprocess.Popen(["xdg-open", "https://accounts.spotify.com/authorize?" + urllib.parse.urlencode({
+            "client_id": client_id, "response_type": "code", "redirect_uri": REDIRECT, "scope": SCOPES,
+            "state": state, "code_challenge_method": "S256", "code_challenge": challenge})],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.time() + 300
+        while not answer and time.time() < deadline:
+            server.handle_request()
+    if "code" not in answer:
+        raise Error("Login cancelled" if answer else "Login timed out")
+    token_request(client_id, grant_type="authorization_code", code=answer["code"],
+                  redirect_uri=REDIRECT, code_verifier=verifier)
+    notify("Logged in")
+
+
+# ---- Web API ----
+def api(method, path, body=None, **query):
+    url = "https://api.spotify.com/v1" + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    data = json.dumps(body).encode() if body is not None else b"" if method != "GET" else None
+    req = urllib.request.Request(url, data, method=method, headers={
+        "Authorization": "Bearer " + access_token(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise Error("Login no longer valid, log in again", 401, login=True)
+        if e.code == 429:
+            raise Error("Spotify's request limit is reached, try again later", 429)
+        try:
+            message = json.load(e)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = f"HTTP {e.code}"
+        raise Error("Spotify: " + message, e.code)
+    try:
+        return json.loads(raw) if raw.strip() else None
+    except ValueError:   # some player calls answer with something other than JSON
+        return None
+
+
+def cover(x):
+    """The smallest image that still looks sharp at 32 px (some have no sizes, some no image)."""
+    images = (x or {}).get("images") or []
+    big_enough = [i for i in images if (i.get("width") or 0) >= 60]
+    best = min(big_enough, key=lambda i: i["width"]) if big_enough else images[0] if images else {}
+    return best.get("url") or ""
+
+
+def song(t, context=None):
+    return {"kind": "song", "uri": t["uri"], "title": t["name"],
+            "sub": ", ".join(a["name"] for a in t.get("artists", [])),
+            "context": context or t.get("album", {}).get("uri") or "", "art": cover(t.get("album"))}
+
+
+def collection(kind, x, sub):
+    return {"kind": kind, "uri": x["uri"], "title": x["name"], "sub": sub, "context": "",
+            "art": cover(x)}
+
+
+def playlist(p):
+    return collection("playlist", p, (p.get("owner") or {}).get("display_name") or "Playlist")
+
+
+def playlists_and_recent():
+    lists, offset = [], 0
+    while offset < 200:
+        page = api("GET", "/me/playlists", limit=50, offset=offset)
+        lists += [playlist(p) for p in page["items"] if p]
+        offset += 50
+        if not page.get("next"):
+            break
+    recent, seen = [], set()
+    for item in api("GET", "/me/player/recently-played", limit=30)["items"]:
+        t, ctx = item["track"], item.get("context") or {}
+        if t["uri"] not in seen and len(recent) < 5:
+            seen.add(t["uri"])
+            recent.append(song(t, ctx.get("uri") if ctx.get("type") in ("playlist", "album") else None))
+    return recent + lists
+
+
+def search(query):
+    r = api("GET", "/search", q=query, type="track,artist,album,playlist", limit=6)
+    found = lambda key: [x for x in (r.get(key) or {}).get("items", []) if x]
+    return ([song(t) for t in found("tracks")]
+            + [collection("artist", a, "Artist") for a in found("artists")[:3]]
+            + [collection("album", a, ", ".join(x["name"] for x in a["artists"])) for a in found("albums")[:4]]
+            + [playlist(p) for p in found("playlists")[:4]])
+
+
+# ---- Playback on spotifyd ----
+def device_name():
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "spotifyd/spotifyd.conf"
+    try:
+        m = re.search(r'^\s*device_name\s*=\s*["\'](.+?)["\']', conf.read_text(), re.M)
+    except OSError:
+        m = None
+    return m[1] if m else "Spotifyd@" + socket.gethostname()
+
+
+def wake():
+    """Start spotifyd, or have a running one register with Spotify again."""
+    if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "spotifyd"], stdout=subprocess.DEVNULL).returncode:
+        subprocess.Popen(["spotifyd"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return
+    names = subprocess.run(["busctl", "--user", "list", "--no-legend"], capture_output=True, text=True).stdout
+    pids = [int(p) for p in re.findall(r"^rs\.spotifyd\.instance(\d+)", names, re.M)]
+    if pids:
+        subprocess.run(["busctl", "--user", "call", f"rs.spotifyd.instance{max(pids)}", "/rs/spotifyd/Controls",
+                        "rs.spotifyd.Controls", "TransferPlayback"], capture_output=True)
+
+
+def device():
+    name = device_name()
+    for attempt in range(10):
+        for d in api("GET", "/me/player/devices")["devices"]:
+            if d["name"] == name and d["id"]:
+                return d["id"]
+        if attempt == 0:
+            wake()
+        time.sleep(1)
+    raise Error(f"“{name}” isn't connected to Spotify. Pick it once in a Spotify app, then try again")
+
+
+def play(uri, context=""):
+    if uri.startswith("spotify:track:"):
+        body = {"context_uri": context, "offset": {"uri": uri}} if context else {"uris": [uri]}
+    else:
+        body = {"context_uri": uri}
+    dev = device()
+    try:
+        api("PUT", "/me/player/play", body, device_id=dev)
+    except Error as e:
+        # e.g. the song has since been removed from that playlist
+        if not (context and e.status in (400, 403, 404)):
+            raise
+        api("PUT", "/me/player/play", {"uris": [uri]}, device_id=dev)
+
+
+def resume():
+    state = api("GET", "/me/player")
+    if state and state.get("item"):
+        api("PUT", "/me/player", {"device_ids": [device()], "play": True})
+        return
+    recent = next((x for x in playlists_and_recent() if x["kind"] == "song"), None)
+    if not recent:
+        raise Error("Nothing played recently, pick something from the list")
+    play(recent["uri"], recent["context"])
+
+
+def main():
+    cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    commands = {"login": (login, 1, 1), "list": (playlists_and_recent, 0, 0), "search": (search, 1, 1),
+                "play": (play, 1, 2), "resume": (resume, 0, 0)}
+    if cmd not in commands or not commands[cmd][1] <= len(args) <= commands[cmd][2]:
+        sys.exit("usage: spotifyctl login CLIENT_ID | list | search QUERY | play URI [CONTEXT] | resume")
+    as_json = cmd in ("list", "search")
+    try:
+        result = commands[cmd][0](*args)
+        if as_json:
+            print(json.dumps({"items": result}))
+    except (Error, OSError) as e:
+        message = str(e) if isinstance(e, Error) else "Can't reach Spotify"
+        if as_json:
+            print(json.dumps({"error": message, "login": getattr(e, "login", False)}))
+        else:
+            notify(message)
+            sys.exit(message)
+
+
+main()

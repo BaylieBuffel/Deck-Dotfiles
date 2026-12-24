@@ -12,7 +12,7 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 say() { printf '\e[1;34m::\e[0m %s\n' "$*"; }
 
 # 1. Packages (only the missing ones get installed)
-PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
+PKGS=(quickshell kitty brightnessctl playerctl spotifyd wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
       matugen openrgb python-pyusb cava fastfetch
       bluez bluez-utils python-gobject python-websockets
@@ -71,6 +71,7 @@ link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
 link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
 link "$DOTS/scripts/screenshot"     "$HOME/.local/bin/screenshot"
+link "$DOTS/scripts/spotifyctl"     "$HOME/.local/bin/spotifyctl"
 
 # Terminal colours from the wallpaper (written by wallcolors)
 KITTY_INC='include ~/.local/state/wallcolors/kitty.conf'

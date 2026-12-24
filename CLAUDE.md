@@ -18,7 +18,7 @@ Edit config files in this repo directly, since they are symlinked into the live 
 | `gtk/gtk3.css`, `gtk/gtk4.css` | `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css` |
 | `browser/user.js`, `browser/userChrome.css` | the default Firefox/LibreWolf profile (by `browser/setup.sh`) |
 | `browser/sidebery.json` | `/usr/lib/mozilla/managed-storage/{3c078156-979c-498b-8990-85f7987dd929}.json` |
-| `scripts/wallcolors`, `scripts/btagent`, `scripts/steamradial`, `scripts/screenshot` | `~/.local/bin/` |
+| `scripts/wallcolors`, `scripts/btagent`, `scripts/steamradial`, `scripts/screenshot`, `scripts/spotifyctl` | `~/.local/bin/` |
 
 Consequences: a new QML file in `quickshell/minimal/` is live immediately, but a new `hypr/*.lua` file needs `./install.sh` re-run, and a new script needs its own `link` line added to `install.sh`. A new runtime dependency belongs in the `PKGS` array in `install.sh` (pacman packages).
 
@@ -30,7 +30,7 @@ Exception: `scripts/qs-rebuild` is copied (root-owned) to `/usr/local/bin/qs-reb
 
 - Hyprland: `hyprctl reload` (Lua errors show up in `hyprctl` / Hyprland's notification).
 - Quickshell: `pkill -x qs; qs -c minimal` (bound to SUPER+SHIFT+R). Run `qs -c minimal` in a terminal to see QML errors and `console.log` output.
-- Quickshell IPC, handy for testing popups without keybinds: `qs -c minimal ipc call <target> <fn>`. Targets: `menu`, `keybinds`, `clipboard`, `wallpaper` (also `set <path>`, `random`, `get`), `bluetooth` (also `power`, `connect <name>`), `media` (`playPause`, `nextTrack`, `previousTrack`), `audio`, `notifications` (also `dnd`, `clearAll`), `brightness` (only `set <percent>`, `get`), `screenshot`, `quick`, `wifi`. Don't name an IPC function `next` or `previous`: that breaks Quickshell's IPC entirely.
+- Quickshell IPC, handy for testing popups without keybinds: `qs -c minimal ipc call <target> <fn>`. Targets: `menu`, `keybinds`, `clipboard`, `wallpaper` (also `set <path>`, `random`, `get`), `bluetooth` (also `power`, `connect <name>`), `media` (`playPause`, `nextTrack`, `previousTrack`), `spotify` (also `resume`), `audio`, `notifications` (also `dnd`, `clearAll`), `brightness` (only `set <percent>`, `get`), `screenshot`, `quick`, `wifi`. Don't name an IPC function `next` or `previous`: that breaks Quickshell's IPC entirely.
 - Theme from a wallpaper by hand: `wallcolors [IMAGE]`.
 - Stuck in the `keyrecord` submap (keybinds menu crashed mid-recording): SUPER+SHIFT+Escape.
 
@@ -42,7 +42,7 @@ In `keys.lua`, every bind goes through the local `bind(keys, description, dispat
 
 Deck-specific: the built-in panel `eDP-1` is portrait and rotated with `transform = 3`; the touchscreen uses the same transform in `input.lua`. Blur and shadows are off to save battery.
 
-The desktop PC has its own variant (github.com/BaylieBuffel/Desktop-Dotfiles). Left out here on purpose when syncing from it: monitor layout, case fan and DDC monitor brightness (`monbright`, the OpenRGB server), flat mouse acceleration, LibreWolf as default browser, qt6ct, and fastfetch's `hideType` (the Deck's only GPU is integrated).
+The desktop PC has its own variant (github.com/BaylieBuffel/Desktop-Dotfiles). Left out here on purpose when syncing from it: monitor layout, case fan and DDC monitor brightness (`monbright`, the OpenRGB server), flat mouse acceleration, LibreWolf as default browser, qt6ct, Deskflow autostart (on the Deck its Decky plugin starts the client; the app's own client fails under Hyprland), and fastfetch's `hideType` (the Deck's only GPU is integrated).
 
 ## Wallpaper-driven theming (spans several files)
 
@@ -86,7 +86,7 @@ nvim, set in three places: `EDITOR`/`VISUAL` in `hypr/env.lua` (imported into th
 
 ## Quickshell structure
 
-`shell.qml` is the `ShellRoot` and owns all shared state: the palette, wallpaper, the active MPRIS player, and a single `popup`/`popupScreen` pair (only one popup is open at a time). Per screen (`Variants` over `Quickshell.screens`) it creates the bar plus each popup component (`StartMenu`, `WallpaperPicker`, `ClipboardMenu`, `TrayMenu`, `BluetoothMenu`, `MediaPanel`, `AudioMenu`, `NotificationPanel`, `ScreenshotMenu`, `QuickMenu`, `WifiMenu`). Each popup is a `PanelWindow` that receives `theme: root` (colours, font, helpers like `fileUrl`) and `bar`, uses `HyprlandFocusGrab` to close on outside clicks, and emits `closeRequested()` instead of changing state itself. Follow that pattern for new popups and add an `IpcHandler` in `shell.qml` if it needs a keybind.
+`shell.qml` is the `ShellRoot` and owns all shared state: the palette, wallpaper, the active MPRIS player, and a single `popup`/`popupScreen` pair (only one popup is open at a time). Per screen (`Variants` over `Quickshell.screens`) it creates the bar plus each popup component (`StartMenu`, `WallpaperPicker`, `ClipboardMenu`, `TrayMenu`, `BluetoothMenu`, `MediaPanel`, `SpotifyMenu`, `AudioMenu`, `NotificationPanel`, `ScreenshotMenu`, `QuickMenu`, `WifiMenu`). Each popup is a `PanelWindow` that receives `theme: root` (colours, font, helpers like `fileUrl`) and `bar`, uses `HyprlandFocusGrab` to close on outside clicks, and emits `closeRequested()` instead of changing state itself. Follow that pattern for new popups and add an `IpcHandler` in `shell.qml` if it needs a keybind.
 
 Helper processes started by `shell.qml`:
 - `btagent` (Python, python-gobject): BlueZ "NoInputNoOutput" default pairing agent, since Quickshell can start pairings but can't answer them. Restarted after 5 s if it exits, and dies with its parent via `PR_SET_PDEATHSIG`. It only authorises services for trusted devices; `BluetoothMenu` marks a device trusted before pairing.
@@ -100,6 +100,8 @@ Notifications: `shell.qml` holds the `NotificationServer`, so Quickshell is the 
 Brightness: percentages use brightnessctl's `-e4` curve in both `shell.qml` and `keys.lua`; keep them the same. The slider in `QuickMenu` follows the sysfs file, so key presses show up too.
 
 Quick access menu (`QuickMenu`, SUPER+A): tiles for Wi-Fi, Bluetooth, power profile, do not disturb, night light and screenshots, wallpapers, brightness and volume sliders (the volume arrow opens `AudioMenu`), and power buttons (all but Sleep ask for a second tap). Night light is `hyprsunset`, run by `shell.qml`; its tile only shows when that is installed. Sliders use `LevelSlider`. The Wi-Fi tile opens `WifiMenu` (Quickshell.Networking on NetworkManager), which scans only while open; a new network that fails to connect is forgotten again, because NetworkManager saves it before trying. WPA/WPA2/WPA3 passwords and open networks only, no enterprise or hidden ones.
+
+Spotify: the bar's Spotify button opens `SpotifyMenu` (recently played, playlists, search); the play button next to it, shown while there is no MPRIS player, resumes. Both run `scripts/spotifyctl` (Web API, PKCE login with the user's own client ID, saved in `~/.local/state/spotifyctl/auth.json`; never commit it), which plays on the local `spotifyd`, found by its device name. Logins last about 180 days; the menu then shows its setup page again. Songs are played inside their playlist or album so music continues after them.
 
 Screenshots: `scripts/screenshot region|window|screen [DELAY]` (grim, slurp) saves to `~/Pictures/Screenshots`, copies, and sends a notification whose buttons it waits for (Edit opens satty). `ScreenshotMenu` just runs it. The layer rule in `hypr/rules.lua` turns off fade-outs that would otherwise end up in the picture.
 
