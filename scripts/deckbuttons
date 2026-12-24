@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Report the Steam Deck buttons the shell's Game Mode style menu uses (DeckMenu.qml).
+
+Steam doesn't pass the quick access button ("...") on to the desktop, so this reads the
+controller's own reports from its hidraw device. Prints one line per press:
+
+  quick     the quick access button, unless a game started by Steam or Big Picture has focus:
+            Steam opens its own menu there
+  l1, r1    the bumpers (they switch tabs in the menu)
+
+It only listens: Steam still gets every button. Started (and restarted) by quickshell. Needs
+read access to the controller's hidraw device, which Steam's udev rules give.
+"""
+import ctypes
+import glob
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+
+DECK_CONTROLLER = "000028DE:00001205"
+VENDOR_USAGE = b"\x06\xff\xff"      # report descriptor of the interface with the real reports
+STATE_REPORT = b"\x01\x00\x09"
+BUTTONS = {"quick": (14, 0x04), "l1": (8, 0x08), "r1": (8, 0x04)}   # name: byte, bit
+# Reports arrive 250 times a second and the kernel keeps the last 64 of them, so reading them in
+# batches misses nothing and lets the CPU sleep in between.
+INTERVAL = 0.05
+
+
+def find_device():
+    for path in glob.glob("/sys/class/hidraw/*"):
+        try:
+            with open(path + "/device/uevent") as f:
+                if DECK_CONTROLLER not in f.read():
+                    continue
+            with open(path + "/device/report_descriptor", "rb") as f:
+                if f.read(3) == VENDOR_USAGE:
+                    return "/dev/" + os.path.basename(path)
+        except OSError:
+            pass
+    return None
+
+
+def steam_has_focus():
+    """Whether the focused window is Big Picture or was started by Steam as a game."""
+    try:
+        out = subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True, timeout=2).stdout
+        window = json.loads(out)
+        if window.get("class") == "steam" and "Big Picture" in window.get("title", ""):
+            return True
+        if window.get("class", "").startswith("steam_app_"):
+            return True
+        with open(f"/proc/{window['pid']}/environ", "rb") as f:
+            return any(v.startswith(b"SteamGameId=") for v in f.read().split(b"\0"))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return False    # nothing focused
+
+
+def listen(fd):
+    held = None         # unknown until the first report, so a button held at startup doesn't count
+    while True:
+        select.select([fd], [], [])
+        time.sleep(INTERVAL)
+        while True:
+            try:
+                report = os.read(fd, 64)
+            except BlockingIOError:
+                break
+            if len(report) < 16 or report[:3] != STATE_REPORT:
+                continue
+            now = {name for name, (byte, bit) in BUTTONS.items() if report[byte] & bit}
+            for name in now - held if held is not None else ():
+                if name != "quick" or not steam_has_focus():
+                    print(name, flush=True)
+            held = now
+
+
+def main():
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    while True:
+        device = find_device()
+        if device:
+            try:
+                fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
+                print("deckbuttons: listening on", device, file=sys.stderr, flush=True)
+                try:
+                    listen(fd)
+                finally:
+                    os.close(fd)
+            except OSError as e:    # the controller reconnects after sleep
+                print("deckbuttons:", e, file=sys.stderr, flush=True)
+        time.sleep(5)
+
+
+main()

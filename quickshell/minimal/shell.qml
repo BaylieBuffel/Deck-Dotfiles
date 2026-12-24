@@ -120,7 +120,7 @@ ShellRoot {
     }
 
     // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds",
-    // "notifications", "screenshot", "quick", "wifi", "spotify" or "") and on which screen.
+    // "notifications", "screenshot", "quick", "deck", "wifi", "spotify" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
     property string popupScreen: ""
@@ -492,6 +492,33 @@ ShellRoot {
         function close(): void { root.closePopup() }
     }
 
+    // ---- Game Mode style menu (DeckMenu.qml) ----
+    // deckbuttons (Dotfiles/scripts) reports the Deck's "..." button and the bumpers
+    signal deckTab(int by)
+    Process {
+        id: deckButtons
+        running: true
+        command: [root.home + "/.local/bin/deckbuttons"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "quick") root.toggleDeck()
+                else if (line === "l1") root.deckTab(-1)
+                else if (line === "r1") root.deckTab(1)
+            }
+        }
+        stderr: SplitParser { onRead: line => console.log(line) }
+        onExited: deckButtonsRestart.start()
+    }
+    Timer { id: deckButtonsRestart; interval: 5000; onTriggered: deckButtons.running = true }
+    function toggleDeck() { togglePopup("deck", focusedScreen()) }
+
+    // `qs -c minimal ipc call deck toggle` (SUPER+SHIFT+A)
+    IpcHandler {
+        target: "deck"
+        function toggle(): void { root.toggleDeck() }
+        function close(): void { root.closePopup() }
+    }
+
     // `qs -c minimal ipc call screenshot toggle` (SUPER+SHIFT+S)
     IpcHandler {
         target: "screenshot"
@@ -640,6 +667,19 @@ ShellRoot {
             bar: barWindow
             visible: root.popup === "quick" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
+          }
+
+          DeckMenu {
+            id: deckMenu
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            visible: root.popup === "deck" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+            Connections {
+                target: root
+                function onDeckTab(by) { deckMenu.stepTab(by) }
+            }
           }
 
           ScreenshotMenu {
