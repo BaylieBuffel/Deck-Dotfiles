@@ -19,7 +19,7 @@ hl.config({
 		layout = "dwindle",
 	},
 	decoration = {
-		rounding = 8,
+		rounding = 0,
 		shadow = { enabled = false },
 		blur = { enabled = false }, -- saves battery/GPU on the Deck
 	},

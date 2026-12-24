@@ -1,0 +1,97 @@
+/* Firefox / LibreWolf window: no tab strip (tabs are in Sidebery), coloured from the wallpaper.
+   chrome/wallcolors.css is written by scripts/wallcolors; the fallbacks are Catppuccin Mocha.
+   Restart the browser to see changes. */
+@import url("wallcolors.css");
+
+:root {
+  --dots-bg: var(--wc-bg, #1e1e2e);
+  --dots-raised: var(--wc-raised, #313244);
+  --dots-hover: var(--wc-hover, #45475a);
+  --dots-fg: var(--wc-fg, #cdd6f4);
+  --dots-accent: var(--wc-accent, #89b4fa);
+
+  --toolbar-bgcolor: var(--dots-bg) !important;
+  --toolbar-background-color: var(--dots-bg) !important;
+  --toolbar-color: var(--dots-fg) !important;
+  --toolbar-text-color: var(--dots-fg) !important;
+  --toolbarbutton-border-radius: 0 !important;
+  --arrowpanel-border-radius: 0 !important;
+  --border-radius-xsmall: 0 !important;
+  --border-radius-small: 0 !important;
+  --border-radius-medium: 0 !important;
+  --border-radius-large: 0 !important;
+  --border-radius-xlarge: 0 !important;
+  --border-radius-circle: 0 !important;
+  --toolbarbutton-icon-fill: var(--dots-fg) !important;
+  --toolbarbutton-hover-background: var(--dots-raised) !important;
+  --toolbarbutton-active-background: var(--dots-hover) !important;
+  --arrowpanel-background: var(--dots-raised) !important;
+  --arrowpanel-color: var(--dots-fg) !important;
+  --arrowpanel-border-color: var(--dots-hover) !important;
+  --panel-background-color: var(--dots-raised) !important;
+  --panel-text-color: var(--dots-fg) !important;
+  --color-accent-primary: var(--dots-accent) !important;
+  --focus-outline-color: var(--dots-accent) !important;
+  --sidebar-background-color: var(--dots-bg) !important;
+  --sidebar-text-color: var(--dots-fg) !important;
+  --tabpanel-background-color: var(--dots-bg) !important;
+}
+
+/* ---- Square corners, like the windows (hypr/looks.lua) ---- */
+* {
+  border-radius: 0 !important;
+}
+
+/* ---- No tabs on top ---- */
+#TabsToolbar {
+  visibility: collapse !important;
+}
+
+/* ---- Toolbar ---- */
+#navigator-toolbox,
+#nav-bar,
+#PersonalToolbar,
+#browser {
+  background-color: var(--dots-bg) !important;
+  color: var(--dots-fg) !important;
+}
+#navigator-toolbox {
+  border-bottom: none !important;
+}
+.urlbar-background {
+  background-color: var(--dots-raised) !important;
+  border-color: transparent !important;
+}
+.urlbar[focused] > .urlbar-background {
+  outline: 1px solid var(--dots-accent) !important;
+  outline-offset: -1px !important;
+}
+.urlbar-input {
+  color: var(--dots-fg) !important;
+}
+
+/* ---- Sidebery fills the sidebar: no title bar, no icon strip ---- */
+#sidebar-box[sidebarcommand="_3c078156-979c-498b-8990-85f7987dd929_-sidebar-action"] :is(#sidebar-header, #sidebar-panel-header),
+#sidebar-container,
+#sidebar-launcher-splitter {
+  display: none !important;
+}
+#sidebar-box {
+  min-width: 140px !important;
+  max-width: 40vw !important;
+  padding: 0 !important;
+  background-color: var(--dots-bg) !important;
+}
+#sidebar {
+  border: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+#sidebar-splitter {
+  width: 4px !important;
+  border: none !important;
+  background-color: var(--dots-bg) !important;
+}
+#sidebar-splitter:hover {
+  background-color: var(--dots-accent) !important;
+}

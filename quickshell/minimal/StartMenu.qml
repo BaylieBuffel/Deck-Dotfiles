@@ -138,7 +138,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: menu.theme.bg
         border { width: 2; color: menu.theme.surface }
 
@@ -150,7 +150,7 @@ PanelWindow {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 38
-                radius: 8
+                radius: 0
                 color: menu.theme.surface
                 border { width: 1; color: search.activeFocus ? menu.theme.accent : "transparent" }
 
@@ -206,7 +206,7 @@ PanelWindow {
                     readonly property bool active: menu.category === modelData.id
                     width: chipRow.implicitWidth + 20
                     height: 28
-                    radius: 14
+                    radius: 0
                     color: active ? menu.theme.accent : chipArea.containsMouse ? menu.theme.surface2 : menu.theme.surface
 
                     Row {
@@ -251,7 +251,7 @@ PanelWindow {
                     required property int index
                     width: ListView.view.width
                     height: 44
-                    radius: 8
+                    radius: 0
                     color: ListView.isCurrentItem ? menu.theme.surface : "transparent"
 
                     RowLayout {
@@ -319,7 +319,7 @@ PanelWindow {
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: 52
-                        radius: 8
+                        radius: 0
                         color: area.containsMouse ? menu.theme.surface : "transparent"
 
                         Column {

@@ -125,7 +125,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -152,7 +152,7 @@ PanelWindow {
                 // Scan
                 Rectangle {
                     visible: popup.powered
-                    implicitWidth: 26; implicitHeight: 26; radius: 6
+                    implicitWidth: 26; implicitHeight: 26; radius: 0
                     color: popup.adapter?.discovering ? popup.theme.accent
                            : scanArea.containsMouse ? popup.theme.surface : "transparent"
 
@@ -180,11 +180,11 @@ PanelWindow {
                 // Power switch
                 Rectangle {
                     visible: !!popup.adapter
-                    implicitWidth: 38; implicitHeight: 20; radius: 10
+                    implicitWidth: 38; implicitHeight: 20; radius: 0
                     color: popup.powered ? popup.theme.accent : popup.theme.surface2
 
                     Rectangle {
-                        width: 14; height: 14; radius: 7
+                        width: 14; height: 14; radius: 0
                         anchors.verticalCenter: parent.verticalCenter
                         x: popup.powered ? parent.width - width - 3 : 3
                         color: popup.powered ? popup.theme.bg : popup.theme.fg
@@ -219,7 +219,7 @@ PanelWindow {
                         || modelData.state === BluetoothDeviceState.Disconnecting
                     Layout.fillWidth: true
                     implicitHeight: 40
-                    radius: 6
+                    radius: 0
                     color: area.containsMouse ? popup.theme.surface : "transparent"
 
                     RowLayout {

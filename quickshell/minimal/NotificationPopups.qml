@@ -37,7 +37,7 @@ PanelWindow {
                 required property var modelData
                 width: column.width
                 height: card.implicitHeight + 4
-                radius: 10
+                radius: 0
                 color: popup.theme.bg
                 border { width: 2; color: card.critical ? popup.theme.red : popup.theme.surface2 }
 

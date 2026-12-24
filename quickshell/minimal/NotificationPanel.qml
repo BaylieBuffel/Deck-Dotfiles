@@ -58,7 +58,7 @@ PanelWindow {
         property color iconColor: popup.theme.fg
         signal clicked()
         implicitWidth: 34; implicitHeight: 34
-        radius: 8
+        radius: 0
         color: on ? popup.theme.accent : hbArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
         Text {
             anchors.centerIn: parent
@@ -76,7 +76,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 

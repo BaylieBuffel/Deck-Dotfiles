@@ -1,0 +1,33 @@
+{
+  "name": "{3c078156-979c-498b-8990-85f7987dd929}",
+  "description": "Sidebery settings from the dotfiles (these win over its settings page)",
+  "type": "storage",
+  "data": {
+    "settings": {
+      "theme": "proton",
+      "colorScheme": "dark",
+      "density": "default",
+      "fontSize": "m",
+      "animationSpeed": "fast",
+      "nativeScrollbarsThin": true,
+
+      "navBarLayout": "horizontal",
+      "navBarInline": true,
+      "hideEmptyPanels": true,
+      "navSwitchPanelsWheel": true,
+
+      "pinnedTabsPosition": "panel",
+      "tabRmBtn": "hover",
+      "showNewTabBtns": true,
+      "newTabBarPosition": "after_tabs",
+      "tabsUnreadMark": true,
+      "activateAfterClosing": "prev_act",
+
+      "tabsTree": true,
+      "tabsLvlDots": true,
+      "moveNewTabParent": "last_child",
+      "rmChildTabs": "folded",
+      "colorizeTabsBranches": false
+    }
+  }
+}

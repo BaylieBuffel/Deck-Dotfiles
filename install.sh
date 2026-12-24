@@ -6,14 +6,15 @@ set -euo pipefail
 
 DOTS="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 say() { printf '\e[1;34m::\e[0m %s\n' "$*"; }
 
 # 1. Packages (only the missing ones get installed)
-PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
+PKGS=(quickshell kitty brightnessctl playerctl spotifyd wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
-      matugen openrgb python-pyusb cava
+      matugen openrgb python-pyusb cava fastfetch
       bluez bluez-utils python-gobject python-websockets
       neovim
       # screenshots (scripts/screenshot)
@@ -21,7 +22,10 @@ PKGS=(quickshell kitty brightnessctl playerctl wireplumber upower
       # quick access menu: Wi-Fi, power mode, night light
       networkmanager power-profiles-daemon hyprsunset
       # dark theme for apps (section "Dark theme" below)
-      xdg-desktop-portal-gtk breeze breeze-gtk plasma-integration kconfig
+      xdg-desktop-portal-gtk adw-gtk-theme breeze plasma-integration kconfig
+      papirus-icon-theme bibata-cursor-theme
+      # file manager (luciole/)
+      luciole
       # to rebuild Quickshell after Qt upgrades (scripts/qs-rebuild)
       base-devel git cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
 MISSING=()
@@ -60,10 +64,14 @@ for f in "$DOTS"/hypr/*.lua; do
     link "$f" "$CFG/hypr/$(basename "$f")"
 done
 link "$DOTS/quickshell/minimal"    "$CFG/quickshell/minimal"
+link "$DOTS/fastfetch"             "$CFG/fastfetch"
+link "$DOTS/fetch"                 "$CFG/fetch"   # config for fetch-git (AUR, not installed here)
+link "$DOTS/luciole/config.toml"   "$CFG/luciole/config.toml"
 link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
 link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
 link "$DOTS/scripts/screenshot"     "$HOME/.local/bin/screenshot"
+link "$DOTS/scripts/spotifyctl"     "$HOME/.local/bin/spotifyctl"
 
 # Terminal colours from the wallpaper (written by wallcolors)
 KITTY_INC='include ~/.local/state/wallcolors/kitty.conf'
@@ -73,16 +81,23 @@ if [[ -f "$CFG/kitty/kitty.conf" ]] && ! grep -qxF "$KITTY_INC" "$CFG/kitty/kitt
 fi
 
 # Dark theme for apps. GTK 4/libadwaita and portal-aware apps read the colour-scheme
-# preference (gsettings, served by xdg-desktop-portal-gtk); GTK 3 needs a dark theme
-# name; Qt uses the KDE platform theme (QT_QPA_PLATFORMTHEME=kde in hypr/env.lua), which
+# preference (gsettings, served by xdg-desktop-portal-gtk); GTK 3 gets
+# adw-gtk3-dark, and both take their colours from the wallpaper (gtk/*.css, wallcolors); Qt uses the KDE platform theme (QT_QPA_PLATFORMTHEME=kde in hypr/env.lua), which
 # reads its colours from kdeglobals. An existing colour scheme there is kept (the old
 # Matugen one is dark); without one, Breeze Dark is applied.
 gsettings set org.gnome.desktop.interface color-scheme prefer-dark
-gsettings set org.gnome.desktop.interface gtk-theme Breeze-Dark
+gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark
+gsettings set org.gnome.desktop.interface icon-theme Papirus-Dark
+gsettings set org.gnome.desktop.interface cursor-theme Bibata-Modern-Ice
+gsettings set org.gnome.desktop.interface cursor-size 24
 for v in 3.0 4.0; do
     kwriteconfig6 --file "$CFG/gtk-$v/settings.ini" --group Settings --key gtk-application-prefer-dark-theme true
+    kwriteconfig6 --file "$CFG/gtk-$v/settings.ini" --group Settings --key gtk-icon-theme-name Papirus-Dark
+    kwriteconfig6 --file "$CFG/gtk-$v/settings.ini" --group Settings --key gtk-cursor-theme-name Bibata-Modern-Ice
+    link "$DOTS/gtk/gtk${v%.0}.css" "$CFG/gtk-$v/gtk.css"
+    link "$STATE/wallcolors/gtk${v%.0}.css" "$CFG/gtk-$v/wallcolors.css"
 done
-kwriteconfig6 --file "$CFG/gtk-3.0/settings.ini" --group Settings --key gtk-theme-name Breeze-Dark
+kwriteconfig6 --file "$CFG/gtk-3.0/settings.ini" --group Settings --key gtk-theme-name adw-gtk3-dark
 SCHEME="$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)"
 if [[ -z "$SCHEME" ]] || ! [[ -f "$HOME/.local/share/color-schemes/$SCHEME.colors" || -f "/usr/share/color-schemes/$SCHEME.colors" ]]; then
     if ! plasma-apply-colorscheme BreezeDark >/dev/null 2>&1; then
@@ -92,6 +107,18 @@ if [[ -z "$SCHEME" ]] || ! [[ -f "$HOME/.local/share/color-schemes/$SCHEME.color
     say "Applied Breeze Dark colours for Qt apps"
 fi
 say "Dark theme set for GTK and Qt apps"
+
+# Firefox / LibreWolf: tabs in Sidebery instead of on top, wallpaper colours. Sidebery reads its
+# settings from the managed-storage file, which both browsers look for in /usr/lib/mozilla.
+# (Not in ~/.librewolf or ~/.mozilla: creating those can make the browser look for its profiles there.)
+SIDEBERY="/usr/lib/mozilla/managed-storage/{3c078156-979c-498b-8990-85f7987dd929}.json"
+if [[ "$(readlink "$SIDEBERY" 2>/dev/null)" != "$DOTS/browser/sidebery.json" ]]; then
+    sudo mkdir -p "$(dirname "$SIDEBERY")"
+    sudo ln -sfn "$DOTS/browser/sidebery.json" "$SIDEBERY"
+    say "Linked the Sidebery settings"
+fi
+"$DOTS/browser/setup.sh"
+xdg-mime default dev.noctalia.luciole.desktop inode/directory
 
 # Default editor: nvim. hypr/env.lua sets EDITOR/VISUAL for the Hyprland session; the fish
 # universal variables cover shells started outside it (SSH, TTY, Plasma). Programs that

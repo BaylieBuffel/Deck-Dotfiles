@@ -60,7 +60,7 @@ PanelWindow {
         property bool on: false
         signal clicked()
         implicitWidth: 92; implicitHeight: 72
-        radius: 8
+        radius: 0
         color: on ? popup.theme.accent : area.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
         Column {
@@ -89,7 +89,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 

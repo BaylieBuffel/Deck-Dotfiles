@@ -1,0 +1,8 @@
+/* GTK 3 (adw-gtk3-dark): wallpaper colours from scripts/wallcolors. Without them the theme's
+   own dark colours are used. Apps read this when they start. */
+@import url("wallcolors.css");
+
+/* Square corners, like the windows (hypr/looks.lua) */
+* {
+  border-radius: 0;
+}

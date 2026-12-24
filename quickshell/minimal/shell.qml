@@ -1,7 +1,8 @@
 //@ pragma UseQApplication
-// Minimal Quickshell bar: start menu + workspaces + music (visualizer, controls) | clock | tray + notifications + memory + battery + quick access menu
+// Minimal Quickshell bar: start menu + workspaces + Spotify picker + music (visualizer, controls) | clock | tray + notifications + memory + battery + quick access menu
 // Also draws the desktop wallpaper (Wallpaper.qml) and its picker (WallpaperPicker.qml).
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Bluetooth
@@ -119,7 +120,7 @@ ShellRoot {
     }
 
     // Which popup is open ("menu", "clipboard", "wallpaper", "tray", "bluetooth", "audio", "media", "keybinds",
-    // "notifications", "screenshot", "quick", "wifi" or "") and on which screen.
+    // "notifications", "screenshot", "quick", "wifi", "spotify" or "") and on which screen.
     // Only one popup is open at a time.
     property string popup: ""
     property string popupScreen: ""
@@ -248,6 +249,18 @@ ShellRoot {
         onRunningChanged: if (!running) root.vizValues = []
     }
 
+    // Desktop background visualizer (BackgroundVisualizer.qml in Wallpaper.qml): its own cava
+    // with more bars and frames (cava-bg.conf), also only while music plays
+    property var bgVizValues: []
+    Process {
+        running: root.musicPlaying
+        command: ["cava", "-p", Quickshell.shellDir + "/cava-bg.conf"]
+        stdout: SplitParser {
+            onRead: line => root.bgVizValues = line.split(";").filter(v => v !== "").map(Number)
+        }
+        onRunningChanged: if (!running) root.bgVizValues = []
+    }
+
     // `qs -c minimal ipc call media toggle | playPause | nextTrack | previousTrack`  (media keys, panel)
     IpcHandler {
         target: "media"
@@ -257,6 +270,22 @@ ShellRoot {
         // (not "next"/"previous": those names stop Quickshell's IPC from working at all)
         function nextTrack(): void { root.activePlayer?.next() }
         function previousTrack(): void { root.activePlayer?.previous() }
+    }
+
+    // Runs spotifyctl (play … / resume), pausing other players so they don't play over it
+    function playSpotify(args) {
+        pinnedPlayer = null
+        for (const p of Mpris.players.values)
+            if (p.isPlaying && p.canPause && !p.dbusName.includes("spotify")) p.pause()
+        Quickshell.execDetached(["spotifyctl"].concat(args))
+    }
+
+    // `qs -c minimal ipc call spotify toggle | resume`
+    IpcHandler {
+        target: "spotify"
+        function toggle(): void { root.togglePopup("spotify", root.focusedScreen()) }
+        function close(): void { root.closePopup() }
+        function resume(): void { root.playSpotify(["resume"]) }
     }
 
     // `qs -c minimal ipc call audio toggle`
@@ -458,6 +487,8 @@ ShellRoot {
             screen: perScreen.modelData
             theme: root
             path: root.wallpaper
+            vizValues: root.bgVizValues
+            vizActive: root.musicPlaying
           }
 
           WallpaperPicker {
@@ -518,6 +549,15 @@ ShellRoot {
             bar: barWindow
             button: mediaRow
             visible: root.popup === "media" && root.popupScreen === perScreen.modelData.name
+            onCloseRequested: root.closePopup()
+          }
+
+          SpotifyMenu {
+            screen: perScreen.modelData
+            theme: root
+            bar: barWindow
+            button: spotifyRow
+            visible: root.popup === "spotify" && root.popupScreen === perScreen.modelData.name
             onCloseRequested: root.closePopup()
           }
 
@@ -585,7 +625,7 @@ ShellRoot {
                 id: startButton
                 readonly property bool open: root.popup === "menu" && root.popupScreen === barWindow.modelData.name
                 anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                width: 26; height: 22; radius: 6
+                width: 26; height: 22; radius: 0
                 color: open ? root.accent : startArea.containsMouse ? root.surface : "transparent"
 
                 Text {
@@ -618,7 +658,7 @@ ShellRoot {
                             && modelData.monitor?.name === barWindow.modelData.name
                         width: modelData.active ? 28 : 18
                         height: 18
-                        radius: 9
+                        radius: 0
                         color: modelData.active ? root.accent : root.surface
                         Behavior on width { NumberAnimation { duration: 150 } }
 
@@ -637,13 +677,45 @@ ShellRoot {
                 }
             }
 
+            // Spotify: pick something to play, plus a play button while no player is open
+            Row {
+                id: spotifyRow
+                readonly property bool open: root.popup === "spotify" && root.popupScreen === barWindow.modelData.name
+                anchors { left: workspaceRow.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                spacing: 10
+
+                Text {
+                    text: "󰓇"
+                    color: spotifyRow.open || spotifyArea.containsMouse ? root.accent : root.fg
+                    font { family: root.font; pixelSize: 15 }
+                    MouseArea {
+                        id: spotifyArea
+                        anchors { fill: parent; margins: -4 }
+                        hoverEnabled: true
+                        onClicked: root.togglePopup("spotify", barWindow.modelData.name)
+                    }
+                }
+                Text {
+                    visible: !root.activePlayer
+                    text: "󰐊"
+                    color: resumeArea.containsMouse ? root.accent : root.fg
+                    font { family: root.font; pixelSize: 15 }
+                    MouseArea {
+                        id: resumeArea
+                        anchors { fill: parent; margins: -4 }
+                        hoverEnabled: true
+                        onClicked: root.playSpotify(["resume"])
+                    }
+                }
+            }
+
             // Music: visualizer + title (click: media panel) + previous / play-pause / next
             Row {
                 id: mediaRow
                 readonly property var player: root.activePlayer
                 readonly property bool open: root.popup === "media" && root.popupScreen === barWindow.modelData.name
                 visible: !!player
-                anchors { left: workspaceRow.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                anchors { left: spotifyRow.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
                 spacing: 8
 
                 // room up to the clock, so a long title never runs into it
@@ -737,7 +809,7 @@ ShellRoot {
                         Rectangle {
                             id: trayItem
                             required property SystemTrayItem modelData
-                            width: 22; height: 22; radius: 6
+                            width: 22; height: 22; radius: 0
                             color: trayArea.containsMouse ? root.surface : "transparent"
 
                             IconImage {
@@ -751,6 +823,14 @@ ShellRoot {
                                         icon = "file://" + path + "/" + name.slice(name.lastIndexOf("/") + 1)
                                     }
                                     return icon
+                                }
+                                // symbolic icons (Deskflow) are one dark colour meant to be tinted by the
+                                // panel: paint them in the text colour or they vanish on the bar
+                                layer.enabled: /-symbolic($|\?)/.test(trayItem.modelData.icon)
+                                layer.effect: MultiEffect {
+                                    brightness: 1
+                                    colorization: 1
+                                    colorizationColor: root.fg
                                 }
                             }
 

@@ -77,7 +77,7 @@ PanelWindow {
         Layout.fillWidth: true
         Layout.preferredWidth: 1        // equal columns
         implicitHeight: 52
-        radius: 10
+        radius: 0
         color: on ? popup.theme.accent : tileArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
         readonly property color textColor: on ? popup.theme.bg : popup.theme.fg
 
@@ -177,7 +177,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -285,7 +285,7 @@ PanelWindow {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         implicitHeight: 48
-                        radius: 10
+                        radius: 0
                         color: asking ? popup.theme.red : powerArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
                         Column {
