@@ -49,7 +49,7 @@ PanelWindow {
 
     HyprlandFocusGrab {
         active: popup.visible
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 

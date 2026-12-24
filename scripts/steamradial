@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report Steam Input's desktop radial menu, so the shell can draw it.
+"""Report Steam Input's desktop radial menu and keyboard button, so the shell can draw them.
 
 Steam only draws radial menus inside a game's overlay or Big Picture. With the desktop
 layout it tracks the menu (selections work) but has no window to show it in. This reads the
@@ -8,8 +8,10 @@ Loader turns on) and prints one JSON object per line:
 
   {"active": true, "item": 3, "x": 0.4, "y": 0.9, "menu": {...}}   "menu" only when it opens
   {"active": false}
+  {"keyboard": true}   Steam's keyboard was asked for (Steam+X)
 
-x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml).
+Steam's own desktop keyboard is kept from opening while this runs. x/y are the stick or pad position (-1 to 1, y up). Started by quickshell (RadialMenu.qml,
+OnScreenKeyboard.qml).
 Waits quietly while Steam isn't running.
 """
 import ctypes
@@ -86,6 +88,34 @@ REMOVE_JS = """(() => { const s = window.__qsRadial; if (!s) return;
   clearInterval(s.timer); s.cls.prototype.updateTouchMenuState = s.orig; delete window.__qsRadial; })()"""
 
 
+# Steam's native side asks its UI to open a keyboard window. Leave that out of the list, report
+# it, and tell Steam it was closed again, so that every press of the button arrives here.
+KEYBOARD_JS = r"""(() => {
+  const KEYBOARD = 2;   // window type
+  const store = window.SteamUIStore?.WindowStore;
+  if (typeof store?.UpdateDesiredWindows !== 'function') return false;
+  if (window.__qsKeyboard) delete store.UpdateDesiredWindows;
+  const orig = store.UpdateDesiredWindows;
+  let open = new Set();
+  store.UpdateDesiredWindows = function(windows) {
+    const all = Array.from(windows);
+    const ids = all.filter(w => w.windowType === KEYBOARD).map(w => w.unID);
+    const isNew = ids.some(id => !open.has(id));
+    open = new Set(ids);
+    if (isNew) {
+      window.qsRadialEvent(JSON.stringify({ keyboard: true }));
+      SteamClient.Input.StandaloneKeyboardDismissed();
+    }
+    return orig.call(this, all.filter(w => w.windowType !== KEYBOARD));
+  };
+  window.__qsKeyboard = { store };
+  return true;
+})()"""
+
+REMOVE_KEYBOARD_JS = """(() => { const s = window.__qsKeyboard; if (!s) return;
+  delete s.store.UpdateDesiredWindows; delete window.__qsKeyboard; })()"""
+
+
 def emit(line):
     print(line, flush=True)
 
@@ -114,7 +144,6 @@ class Page:
 
     def install(self):
         """Hook the radial menu class. False if Steam's UI hasn't loaded it (yet)."""
-        self.call("Runtime.addBinding", name="qsRadialEvent")
         try:
             fns = self.call("Runtime.evaluate", expression=FUNCTIONS_JS, awaitPromise=True,
                             objectGroup="qs")["result"]
@@ -145,21 +174,29 @@ class Page:
                 return True
         return False
 
+    def evaluate(self, js):
+        return self.call("Runtime.evaluate", expression=js)["result"].get("value")
+
     def run(self):
-        while not self.install():
-            time.sleep(5)
-        print("steamradial: attached to Steam", file=sys.stderr, flush=True)
+        self.call("Runtime.addBinding", name="qsRadialEvent")
+        radial = keyboard = False
         try:
             while True:
+                # separately, so one still works if a Steam update breaks the other
+                if not keyboard and (keyboard := self.evaluate(KEYBOARD_JS) is True):
+                    print("steamradial: took over Steam's keyboard", file=sys.stderr, flush=True)
+                if not radial and (radial := self.install()):
+                    print("steamradial: attached to Steam", file=sys.stderr, flush=True)
                 try:
-                    self.handle(json.loads(self.ws.recv(timeout=30)))
+                    self.handle(json.loads(self.ws.recv(timeout=30 if radial and keyboard else 5)))
                 except TimeoutError:
-                    # Steam's UI reloads now and then, which drops the hook
-                    alive = self.call("Runtime.evaluate", expression="!!window.__qsRadial")
-                    if not alive["result"].get("value"):
+                    # Steam's UI reloads now and then, which drops the hooks
+                    if (radial and not self.evaluate("!!window.__qsRadial")
+                            or keyboard and not self.evaluate("!!window.__qsKeyboard")):
                         return
         except SystemExit:
-            self.call("Runtime.evaluate", expression=REMOVE_JS)
+            self.evaluate(REMOVE_KEYBOARD_JS)
+            self.evaluate(REMOVE_JS)
             raise
 
 

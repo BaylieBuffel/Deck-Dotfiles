@@ -36,7 +36,7 @@ PanelWindow {
 
     HyprlandFocusGrab {
         active: popup.visible
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 
@@ -246,6 +246,13 @@ PanelWindow {
                     icon: "󰸉"
                     title: "Wallpaper"
                     onClicked: popup.theme.openPopup("wallpaper", popup.screen.name)
+                }
+                Tile {
+                    icon: "󰌌"
+                    title: "Keyboard"
+                    detail: popup.theme.keyboardScreen ? "On" : "Off"
+                    on: popup.theme.keyboardScreen !== ""
+                    onClicked: { popup.theme.toggleKeyboard(popup.screen.name); popup.closeRequested() }
                 }
             }
 
