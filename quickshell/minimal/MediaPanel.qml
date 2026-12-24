@@ -89,7 +89,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -114,7 +114,7 @@ PanelWindow {
                 spacing: 12
 
                 Rectangle {
-                    implicitWidth: 72; implicitHeight: 72; radius: 8
+                    implicitWidth: 72; implicitHeight: 72; radius: 0
                     color: popup.theme.surface
                     clip: true
 
@@ -185,17 +185,17 @@ PanelWindow {
 
                     Rectangle {
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                        height: 4; radius: 2
+                        height: 4; radius: 0
                         color: popup.theme.surface
                         Rectangle {
                             width: parent.width * seek.frac
-                            height: parent.height; radius: 2
+                            height: parent.height; radius: 0
                             color: popup.theme.accent
                         }
                     }
                     Rectangle {
                         visible: popup.player?.canSeek ?? false
-                        width: 12; height: 12; radius: 6
+                        width: 12; height: 12; radius: 0
                         anchors.verticalCenter: parent.verticalCenter
                         x: (seek.width - width) * seek.frac
                         color: popup.theme.fg
@@ -285,7 +285,7 @@ PanelWindow {
                         readonly property bool current: modelData === popup.player
                         implicitWidth: chipText.implicitWidth + 16
                         implicitHeight: 22
-                        radius: 11
+                        radius: 0
                         color: current ? popup.theme.accent : chipArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
                         Text {

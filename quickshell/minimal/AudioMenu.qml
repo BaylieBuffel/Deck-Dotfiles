@@ -124,16 +124,16 @@ PanelWindow {
 
                 Rectangle {
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                    height: 6; radius: 3
+                    height: 6; radius: 0
                     color: popup.theme.surface
                     Rectangle {
                         width: parent.width * slider.value
-                        height: parent.height; radius: 3
+                        height: parent.height; radius: 0
                         color: slider.audio?.muted ? popup.theme.dim : popup.theme.accent
                     }
                 }
                 Rectangle {
-                    width: 14; height: 14; radius: 7
+                    width: 14; height: 14; radius: 0
                     anchors.verticalCenter: parent.verticalCenter
                     x: (slider.width - width) * slider.value
                     color: popup.theme.fg
@@ -168,7 +168,7 @@ PanelWindow {
                 readonly property bool isDefault: modelData === section.current
                 Layout.fillWidth: true
                 implicitHeight: 32
-                radius: 6
+                radius: 0
                 color: area.containsMouse ? popup.theme.surface : "transparent"
 
                 RowLayout {
@@ -218,7 +218,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 

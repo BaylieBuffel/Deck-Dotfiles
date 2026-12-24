@@ -65,7 +65,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -80,7 +80,7 @@ PanelWindow {
                 Layout.fillWidth: true
                 implicitHeight: 30
                 implicitWidth: backRow.implicitWidth + 20
-                radius: 6
+                radius: 0
                 color: backArea.containsMouse ? popup.theme.surface : "transparent"
 
                 RowLayout {
@@ -131,7 +131,7 @@ PanelWindow {
                     Rectangle {
                         visible: !entry.modelData.isSeparator
                         anchors.fill: parent
-                        radius: 6
+                        radius: 0
                         color: area.containsMouse && entry.modelData.enabled ? popup.theme.surface : "transparent"
 
                         RowLayout {

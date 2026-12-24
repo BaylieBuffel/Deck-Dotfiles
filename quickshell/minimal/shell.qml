@@ -248,6 +248,18 @@ ShellRoot {
         onRunningChanged: if (!running) root.vizValues = []
     }
 
+    // Desktop background visualizer (BackgroundVisualizer.qml in Wallpaper.qml): its own cava
+    // with more bars and frames (cava-bg.conf), also only while music plays
+    property var bgVizValues: []
+    Process {
+        running: root.musicPlaying
+        command: ["cava", "-p", Quickshell.shellDir + "/cava-bg.conf"]
+        stdout: SplitParser {
+            onRead: line => root.bgVizValues = line.split(";").filter(v => v !== "").map(Number)
+        }
+        onRunningChanged: if (!running) root.bgVizValues = []
+    }
+
     // `qs -c minimal ipc call media toggle | playPause | nextTrack | previousTrack`  (media keys, panel)
     IpcHandler {
         target: "media"
@@ -458,6 +470,8 @@ ShellRoot {
             screen: perScreen.modelData
             theme: root
             path: root.wallpaper
+            vizValues: root.bgVizValues
+            vizActive: root.musicPlaying
           }
 
           WallpaperPicker {
@@ -585,7 +599,7 @@ ShellRoot {
                 id: startButton
                 readonly property bool open: root.popup === "menu" && root.popupScreen === barWindow.modelData.name
                 anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                width: 26; height: 22; radius: 6
+                width: 26; height: 22; radius: 0
                 color: open ? root.accent : startArea.containsMouse ? root.surface : "transparent"
 
                 Text {
@@ -617,7 +631,7 @@ ShellRoot {
                         visible: modelData.id > 0   // hide special workspaces
                         width: modelData.focused ? 28 : 18
                         height: 18
-                        radius: 9
+                        radius: 0
                         color: modelData.focused ? root.accent : root.surface
                         Behavior on width { NumberAnimation { duration: 150 } }
 
@@ -736,7 +750,7 @@ ShellRoot {
                         Rectangle {
                             id: trayItem
                             required property SystemTrayItem modelData
-                            width: 22; height: 22; radius: 6
+                            width: 22; height: 22; radius: 0
                             color: trayArea.containsMouse ? root.surface : "transparent"
 
                             IconImage {

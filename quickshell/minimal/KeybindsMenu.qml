@@ -342,7 +342,7 @@ PanelWindow {
 
         implicitWidth: btnText.implicitWidth + 14
         implicitHeight: 24
-        radius: 6
+        radius: 0
         color: btnHover.hovered ? theme.surface2 : "transparent"
 
         HoverHandler { id: btnHover }
@@ -373,7 +373,7 @@ PanelWindow {
 
         Layout.fillWidth: true
         implicitHeight: 34
-        radius: 8
+        radius: 0
         color: readOnly ? "transparent" : theme.surface
         border.color: theme.surface2
         border.width: readOnly ? 1 : 0
@@ -413,7 +413,7 @@ PanelWindow {
     Rectangle {
         anchors.fill: parent
         color: menu.theme.bg
-        radius: 12
+        radius: 0
         border.color: menu.theme.surface2
         border.width: 1
 
@@ -475,7 +475,7 @@ PanelWindow {
 
                     width: ListView.view.width
                     height: 36
-                    radius: 8
+                    radius: 0
                     color: (ListView.isCurrentItem || hover.hovered) ? menu.theme.surface : "transparent"
 
                     HoverHandler { id: hover }
@@ -499,7 +499,7 @@ PanelWindow {
                             visible: row.edited || row.entry.isCustom
                             implicitWidth: 6
                             implicitHeight: 6
-                            radius: 3
+                            radius: 0
                             color: row.entry.broken ? menu.theme.red : menu.theme.accent
                         }
 
@@ -516,7 +516,7 @@ PanelWindow {
                         Rectangle {
                             implicitWidth: chip.implicitWidth + 16
                             implicitHeight: 24
-                            radius: 6
+                            radius: 0
                             color: menu.theme.surface2
                             opacity: row.entry.off ? 0.5 : 1
 
@@ -574,7 +574,7 @@ PanelWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 34
-                    radius: 8
+                    radius: 0
                     color: menu.recording ? menu.theme.accent : menu.theme.surface
                     opacity: menu.isMouse(menu.formKeys) ? 0.5 : 1
 

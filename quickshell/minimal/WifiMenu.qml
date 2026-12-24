@@ -154,7 +154,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -180,11 +180,11 @@ PanelWindow {
                 // Power switch
                 Rectangle {
                     visible: !!popup.wifi
-                    implicitWidth: 38; implicitHeight: 20; radius: 10
+                    implicitWidth: 38; implicitHeight: 20; radius: 0
                     color: popup.powered ? popup.theme.accent : popup.theme.surface2
 
                     Rectangle {
-                        width: 14; height: 14; radius: 7
+                        width: 14; height: 14; radius: 0
                         anchors.verticalCenter: parent.verticalCenter
                         x: popup.powered ? parent.width - width - 3 : 3
                         color: popup.powered ? popup.theme.bg : popup.theme.fg
@@ -226,7 +226,7 @@ PanelWindow {
                     readonly property bool asking: name !== "" && popup.asking === name
                     width: ListView.view.width
                     height: asking ? 88 : 44
-                    radius: 6
+                    radius: 0
                     color: area.containsMouse || asking ? popup.theme.surface : "transparent"
                     onAskingChanged: { password.text = ""; if (asking) password.forceActiveFocus() }
 
@@ -271,7 +271,7 @@ PanelWindow {
                         // Disconnect
                         Rectangle {
                             visible: entry.connected
-                            implicitWidth: disconnectLabel.implicitWidth + 16; implicitHeight: 26; radius: 6
+                            implicitWidth: disconnectLabel.implicitWidth + 16; implicitHeight: 26; radius: 0
                             color: disconnectArea.containsMouse ? popup.theme.accent : popup.theme.surface2
                             Text {
                                 id: disconnectLabel
@@ -308,7 +308,7 @@ PanelWindow {
                         visible: entry.asking
                         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
                         height: 34
-                        radius: 6
+                        radius: 0
                         color: popup.theme.bg
                         border { width: 1; color: password.activeFocus ? popup.theme.accent : "transparent" }
 

@@ -1,0 +1,8 @@
+/* GTK 4 / libadwaita: wallpaper colours from scripts/wallcolors. Without them libadwaita's
+   own dark colours are used. Apps read this when they start. */
+@import url("wallcolors.css");
+
+/* Square corners, like the windows (hypr/looks.lua) */
+* {
+  border-radius: 0;
+}

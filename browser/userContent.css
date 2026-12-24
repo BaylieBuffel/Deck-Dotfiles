@@ -1,0 +1,43 @@
+/* Firefox / LibreWolf: Sidebery's look and the built-in start pages.
+   Websites are not touched. @import doesn't work in this file, so scripts/wallcolors writes a copy
+   with the colours on top (~/.local/state/wallcolors/userContent.css) and the profile links to
+   that: after editing this file run `wallcolors`, then restart the browser. */
+
+@-moz-document regexp("moz-extension://[^/]+/sidebar/sidebar\\.html.*") {
+  * {
+    border-radius: 0 !important;
+  }
+  #root {
+    --s-frame-bg: var(--wc-bg, #1e1e2e) !important;
+    --s-frame-fg: var(--wc-fg, #cdd6f4) !important;
+    --s-toolbar-bg: var(--wc-bg, #1e1e2e) !important;
+    --s-toolbar-fg: var(--wc-fg, #cdd6f4) !important;
+    --s-toolbar-border: transparent !important;
+    --s-act-el-bg: var(--wc-raised, #313244) !important;
+    --s-act-el-fg: var(--wc-fg, #cdd6f4) !important;
+    --s-act-el-border: transparent !important;
+    --s-popup-bg: var(--wc-raised, #313244) !important;
+    --s-popup-fg: var(--wc-fg, #cdd6f4) !important;
+    --s-popup-border: var(--wc-hover, #45475a) !important;
+    --s-accent: var(--wc-accent, #89b4fa) !important;
+
+    --general-border-radius: 0px !important;
+    --general-margin: 4px !important;
+    --tabs-height: 34px !important;
+    --tabs-indent: 14px !important;
+    --tabs-inner-gap: 7px !important;
+    --tabs-font: 13.5px var(--general-font-family) !important;
+    --tabs-activated-shadow: inset 3px 0 0 0 var(--wc-accent, #89b4fa) !important;
+  }
+}
+
+@-moz-document url("about:home"), url("about:newtab"), url("about:blank"), url-prefix("about:privatebrowsing") {
+  :root,
+  body {
+    background-color: var(--wc-bg, #1e1e2e) !important;
+    --newtab-background-color: var(--wc-bg, #1e1e2e) !important;
+    --newtab-background-color-secondary: var(--wc-raised, #313244) !important;
+    --newtab-text-primary-color: var(--wc-fg, #cdd6f4) !important;
+    --newtab-primary-action-background: var(--wc-accent, #89b4fa) !important;
+  }
+}

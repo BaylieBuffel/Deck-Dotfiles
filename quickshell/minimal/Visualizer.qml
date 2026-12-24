@@ -21,7 +21,7 @@ Row {
             required property int index
             anchors.bottom: parent.bottom
             width: viz.barWidth
-            radius: width / 2
+            radius: 0
             height: Math.max(2, viz.maxHeight * Math.min(100, viz.values[index] ?? 0) / 100)
             color: viz.color
             Behavior on height { NumberAnimation { duration: 60 } }

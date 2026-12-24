@@ -22,7 +22,7 @@ Rectangle {
     signal clicked()
 
     implicitHeight: layout.implicitHeight + 20
-    radius: 8
+    radius: 0
     color: hovered ? theme.surface2 : theme.surface
 
     HoverHandler { id: hover }
@@ -53,7 +53,7 @@ Rectangle {
     Rectangle {
         visible: card.critical
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 6 }
-        width: 3; radius: 2
+        width: 3; radius: 0
         color: card.theme.red
     }
 
@@ -74,7 +74,7 @@ Rectangle {
             ClippingRectangle {
                 anchors.fill: parent
                 visible: iconBox.picture !== ""
-                radius: 6
+                radius: 0
                 color: "transparent"
                 Image {
                     anchors.fill: parent
@@ -172,7 +172,7 @@ Rectangle {
                         required property var modelData
                         width: Math.min(label.implicitWidth + 24, parent.width)
                         height: 28
-                        radius: 6
+                        radius: 0
                         color: buttonArea.containsMouse ? card.theme.accent : card.buttonColor
 
                         Text {

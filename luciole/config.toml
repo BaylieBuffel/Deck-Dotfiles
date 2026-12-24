@@ -1,0 +1,12 @@
+# Luciole file manager: base settings. Changes made in its Settings window go to settings.toml
+# next to this file and win over these. Colours: colors.toml, written by scripts/wallcolors.
+schema_version = 1
+
+[browser]
+color_scheme = "auto"          # colors.toml, or the built-in dark palette without it
+corner_radius_scale = 0.0
+date_format = "friendly"
+density = "comfortable"
+terminal_command = "kitty"
+always_show_tab_bar = false
+always_show_status_bar = true  # item count and free space

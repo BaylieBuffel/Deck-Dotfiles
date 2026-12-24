@@ -17,16 +17,16 @@ Item {
 
     Rectangle {
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-        height: 6; radius: 3
+        height: 6; radius: 0
         color: slider.theme.surface
         Rectangle {
             width: parent.width * slider.shown
-            height: parent.height; radius: 3
+            height: parent.height; radius: 0
             color: slider.muted ? slider.theme.dim : slider.theme.accent
         }
     }
     Rectangle {
-        width: 14; height: 14; radius: 7
+        width: 14; height: 14; radius: 0
         anchors.verticalCenter: parent.verticalCenter
         x: (slider.width - width) * slider.shown
         color: slider.theme.fg

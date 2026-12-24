@@ -1,0 +1,19 @@
+# Same fields and order as fastfetch/config.jsonc
+os
+kernel
+wm
+packages
+cpu
+gpu
+memory
+uptime
+---
+colors
+
+# ANSI colour names only, so everything follows the wallpaper colours (wallcolors -> kitty)
+label_color=blue
+# Only apply to uncoloured logos, hence the plain copy of the Arch logo in logo.txt
+logo_outer=blue
+logo_inner=blue
+show_title=0
+box=1

@@ -58,7 +58,7 @@ PanelWindow {
 
     Rectangle {
         anchors.fill: parent
-        radius: 10
+        radius: 0
         color: popup.theme.bg
         border { width: 2; color: popup.theme.surface }
 
@@ -74,7 +74,7 @@ PanelWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: 38
-                    radius: 8
+                    radius: 0
                     color: popup.theme.surface
                     border { width: 1; color: search.activeFocus ? popup.theme.accent : "transparent" }
 
@@ -123,7 +123,7 @@ PanelWindow {
                 Rectangle {
                     implicitWidth: 38
                     implicitHeight: 38
-                    radius: 8
+                    radius: 0
                     color: randomArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
 
                     Text {
@@ -173,7 +173,7 @@ PanelWindow {
                         id: frame
                         anchors { top: parent.top; left: parent.left; right: parent.right; margins: 4 }
                         height: width * 10 / 16
-                        radius: 8
+                        radius: 0
                         color: popup.theme.surface
                         border {
                             width: cell.active || cell.selected ? 2 : 0
