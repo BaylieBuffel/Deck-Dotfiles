@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 # Spotify Web API helper for the bar's Spotify picker (quickshell/minimal/SpotifyMenu.qml).
-# Music plays on the local spotifyd, which is started if it isn't running.
+# Music plays on the local spotifyd, which is started if it isn't running, or on any other device
+# logged in to the same Spotify account (phone, desktop, ...).
 #
 #   spotifyctl login CLIENT_ID     log in through the browser (once; lasts about 180 days)
 #   spotifyctl list                JSON: your playlists and recently played songs
 #   spotifyctl search QUERY        JSON: songs, artists, albums and playlists
-#   spotifyctl play URI [CONTEXT]  play a playlist/album/artist, or a song (inside CONTEXT)
+#   spotifyctl player              JSON: what is playing, and the devices it can play on
+#   spotifyctl play URI [CONTEXT [DEVICE]]
+#                                  play a playlist/album/artist, or a song (inside CONTEXT)
+#   spotifyctl control pause|resume|next|previous DEVICE
+#   spotifyctl volume PERCENT DEVICE
+#   spotifyctl transfer DEVICE     move the music to that device
 #   spotifyctl resume              carry on where Spotify left off, else the last played song
+#
+# DEVICE is an id from `player`, "local" for the local spotifyd (the default), or "auto" for the
+# device that is playing now, else the local one.
 #
 # CLIENT_ID is from an app made at https://developer.spotify.com/dashboard (needs Premium), with
 # the redirect URI http://127.0.0.1:8898/callback and "Web API" ticked. No client secret is used.
@@ -143,10 +152,10 @@ def api(method, path, body=None, **query):
         return None
 
 
-def cover(x):
-    """The smallest image that still looks sharp at 32 px (some have no sizes, some no image)."""
+def cover(x, width=60):
+    """The smallest image that is at least this wide (some have no sizes, some no image)."""
     images = (x or {}).get("images") or []
-    big_enough = [i for i in images if (i.get("width") or 0) >= 60]
+    big_enough = [i for i in images if (i.get("width") or 0) >= width]
     best = min(big_enough, key=lambda i: i["width"]) if big_enough else images[0] if images else {}
     return best.get("url") or ""
 
@@ -226,12 +235,54 @@ def device():
     raise Error(f"“{name}” isn't connected to Spotify. Pick it once in a Spotify app, then try again")
 
 
-def play(uri, context=""):
+def resolve(dev):
+    if dev == "auto":
+        state = api("GET", "/me/player") or {}
+        dev = state.get("is_playing") and (state.get("device") or {}).get("id") or "local"
+    return device() if dev == "local" else dev
+
+
+def player():
+    state = api("GET", "/me/player", additional_types="track,episode") or {}
+    local = device_name()
+    devices = [{"id": "local" if d["name"] == local else d["id"], "type": d["type"],
+                "name": "This device" if d["name"] == local else d["name"].removeprefix("Spotifyd@"),
+                "active": d["is_active"],
+                "volume": d["volume_percent"] if d.get("supports_volume") else None}
+               for d in api("GET", "/me/player/devices")["devices"] if d["id"] and not d["is_restricted"]]
+    if not any(d["id"] == "local" for d in devices):   # spotifyd is started when it's picked
+        devices.append({"id": "local", "type": "Speaker", "name": "This device", "active": False, "volume": None})
+    devices.sort(key=lambda d: d["id"] != "local")
+    item = state.get("item") or {}
+    show = item.get("show") or {}   # podcast episodes have a show instead of artists and an album
+    no = (state.get("actions") or {}).get("disallows") or {}
+    return {"devices": devices, "playing": bool(state.get("is_playing")),
+            "title": item.get("name") or "",
+            "sub": show.get("name") or ", ".join(a["name"] for a in item.get("artists", [])),
+            "art": cover(item.get("album") or (item if item.get("images") else show), 300),
+            "canPrevious": not no.get("skipping_prev"), "canNext": not no.get("skipping_next")}
+
+
+def control(action, dev):
+    method, path = {"pause": ("PUT", "pause"), "resume": ("PUT", "play"),
+                    "next": ("POST", "next"), "previous": ("POST", "previous")}[action]
+    api(method, "/me/player/" + path, device_id=resolve(dev))
+
+
+def volume(percent, dev):
+    api("PUT", "/me/player/volume", volume_percent=max(0, min(100, int(percent))), device_id=resolve(dev))
+
+
+def transfer(dev):
+    api("PUT", "/me/player", {"device_ids": [resolve(dev)], "play": True})
+
+
+def play(uri, context="", dev="local"):
     if uri.startswith("spotify:track:"):
         body = {"context_uri": context, "offset": {"uri": uri}} if context else {"uris": [uri]}
     else:
         body = {"context_uri": uri}
-    dev = device()
+    dev = resolve(dev)
     try:
         api("PUT", "/me/player/play", body, device_id=dev)
     except Error as e:
@@ -255,14 +306,19 @@ def resume():
 def main():
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     commands = {"login": (login, 1, 1), "list": (playlists_and_recent, 0, 0), "search": (search, 1, 1),
-                "play": (play, 1, 2), "resume": (resume, 0, 0)}
+                "play": (play, 1, 3), "resume": (resume, 0, 0), "player": (player, 0, 0),
+                "control": (control, 2, 2), "volume": (volume, 2, 2), "transfer": (transfer, 1, 1)}
     if cmd not in commands or not commands[cmd][1] <= len(args) <= commands[cmd][2]:
-        sys.exit("usage: spotifyctl login CLIENT_ID | list | search QUERY | play URI [CONTEXT] | resume")
-    as_json = cmd in ("list", "search")
+        sys.exit("usage: spotifyctl login CLIENT_ID | list | search QUERY | player | play URI [CONTEXT [DEVICE]] | "
+                 "resume | control pause|resume|next|previous DEVICE | volume PERCENT DEVICE | transfer DEVICE")
+    if cmd == "control" and args[0] not in ("pause", "resume", "next", "previous") \
+            or cmd == "volume" and not args[0].isdecimal():
+        sys.exit("spotifyctl: bad argument: " + args[0])
+    as_json = cmd in ("list", "search", "player")
     try:
         result = commands[cmd][0](*args)
         if as_json:
-            print(json.dumps({"items": result}))
+            print(json.dumps(result if cmd == "player" else {"items": result}))
     except (Error, OSError) as e:
         message = str(e) if isinstance(e, Error) else "Can't reach Spotify"
         if as_json:
