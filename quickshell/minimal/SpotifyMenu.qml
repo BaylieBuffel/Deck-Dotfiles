@@ -1,6 +1,8 @@
-// Spotify picker under the bar's Spotify button: recently played, your playlists, and search.
+// Spotify picker under the bar's Spotify button: what is playing on any of your devices, recently
+// played, your playlists, and search.
 // Opened with a click or `qs -c minimal ipc call spotify toggle`.
-//   Enter / click   play it on this PC (spotifyd)
+//   Enter / click   play it on the highlighted device: the one playing now, else this one (spotifyd)
+//   device chips    pick another device; music that is playing moves there
 // All Spotify calls go through scripts/spotifyctl. Until you have logged in, it shows the setup.
 import QtQuick
 import QtQuick.Layouts
@@ -27,7 +29,7 @@ PanelWindow {
     }
     exclusiveZone: 0
     implicitWidth: 340
-    implicitHeight: needLogin ? setup.implicitHeight + 24 : 420
+    implicitHeight: needLogin ? setup.implicitHeight + 24 : Math.min(560, theme.popupRoom(screen))
     color: "transparent"
 
     WlrLayershell.layer: WlrLayer.Overlay
@@ -40,6 +42,7 @@ PanelWindow {
         onCleared: popup.closeRequested()
     }
 
+    readonly property var spotify: theme.spotify   // SpotifyRemote: playback on any device
     property bool needLogin: false
     property string error: ""
     property var library: []      // recently played + playlists
@@ -69,7 +72,7 @@ PanelWindow {
     function fetch() {
         if (fetcher.running) return
         fetcher.query = query
-        fetcher.command = query ? ["spotifyctl", "search", query] : ["spotifyctl", "list"]
+        fetcher.command = query ? [theme.spotifyctl, "search", query] : [theme.spotifyctl, "list"]
         fetcher.running = true
     }
 
@@ -97,8 +100,23 @@ PanelWindow {
 
     function play(item) {
         if (!item) return
-        theme.playSpotify(["play", item.uri].concat(item.context ? [item.context] : []))
+        spotify.play(item.uri, item.context ?? "")
         closeRequested()
+    }
+
+    component IconButton: Text {
+        id: btn
+        property bool can: true
+        signal clicked()
+        color: !can ? popup.theme.dim : btnArea.containsMouse ? popup.theme.accent : popup.theme.fg
+        font { family: popup.theme.font; pixelSize: 18 }
+        MouseArea {
+            id: btnArea
+            anchors { fill: parent; margins: -5 }
+            hoverEnabled: true
+            enabled: btn.can
+            onClicked: btn.clicked()
+        }
     }
 
     component Field: Rectangle {
@@ -193,7 +211,7 @@ PanelWindow {
                 hint: "Paste its client ID, then Enter"
                 onAccepted: {
                     if (!text.trim()) return
-                    Quickshell.execDetached(["spotifyctl", "login", text.trim()])
+                    Quickshell.execDetached([popup.theme.spotifyctl, "login", text.trim()])
                     popup.closeRequested()
                 }
             }
@@ -204,6 +222,110 @@ PanelWindow {
             visible: !popup.needLogin
             anchors { fill: parent; margins: 12 }
             spacing: 8
+
+            // Now playing, on whichever device
+            RowLayout {
+                visible: !!popup.spotify.player?.title
+                Layout.fillWidth: true
+                spacing: 10
+
+                Image {
+                    visible: status === Image.Ready
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    source: popup.spotify.player?.art ?? ""
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize { width: 80; height: 80 }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Text {
+                        Layout.fillWidth: true
+                        text: popup.spotify.player?.title ?? ""
+                        textFormat: Text.PlainText
+                        color: popup.theme.fg
+                        elide: Text.ElideRight
+                        font { family: popup.theme.font; pixelSize: 12; bold: true }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: popup.spotify.player?.sub ?? ""
+                        textFormat: Text.PlainText
+                        color: popup.theme.dim
+                        elide: Text.ElideRight
+                        font { family: popup.theme.font; pixelSize: 10 }
+                    }
+                }
+                IconButton {
+                    text: "󰒮"
+                    can: popup.spotify.player?.canPrevious ?? false
+                    onClicked: popup.spotify.control("previous")
+                }
+                IconButton {
+                    text: popup.spotify.player?.playing ? "󰏤" : "󰐊"
+                    onClicked: popup.spotify.togglePlaying()
+                }
+                IconButton {
+                    text: "󰒭"
+                    can: popup.spotify.player?.canNext ?? false
+                    onClicked: popup.spotify.control("next")
+                }
+            }
+
+            // Volume of the highlighted device (phones don't allow it)
+            RowLayout {
+                visible: popup.spotify.hasVolume
+                Layout.fillWidth: true
+                spacing: 10
+                Text {
+                    text: "󰕾"
+                    color: popup.theme.dim
+                    font { family: popup.theme.font; pixelSize: 15 }
+                }
+                LevelSlider {
+                    Layout.fillWidth: true
+                    theme: popup.theme
+                    value: popup.spotify.volume
+                    onMoved: v => popup.spotify.setVolume(v)
+                }
+            }
+
+            // Devices
+            Flow {
+                visible: popup.spotify.devices.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: ScriptModel { values: popup.spotify.devices.map(d => d.id) }
+                    Rectangle {
+                        id: chip
+                        required property var modelData
+                        readonly property bool current: modelData === popup.spotify.target
+                        width: chipText.width + 16
+                        height: 26
+                        radius: 0
+                        color: current ? popup.theme.accent : chipArea.containsMouse ? popup.theme.surface2 : popup.theme.surface
+                        Text {
+                            id: chipText
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, 200)
+                            text: popup.spotify.icon(chip.modelData) + " " + (popup.spotify.device(chip.modelData)?.name ?? "")
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: chip.current ? popup.theme.bg : popup.theme.fg
+                            font { family: popup.theme.font; pixelSize: 11 }
+                        }
+                        MouseArea {
+                            id: chipArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: popup.spotify.pickDevice(chip.modelData)
+                        }
+                    }
+                }
+            }
 
             Field {
                 id: search

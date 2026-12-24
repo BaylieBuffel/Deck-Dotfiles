@@ -120,6 +120,14 @@ PanelWindow {
     readonly property var battery: UPower.displayDevice
     readonly property var player: theme.activePlayer
     readonly property bool showingPerf: visible && tab === 2
+    readonly property bool showingMusic: visible && tab === 3
+    onShowingMusicChanged: theme.deckMusicShown = showingMusic
+
+    // The music tab is about Spotify on another device when that was picked or is playing (and
+    // nothing plays here), or when there is no player here
+    readonly property var spotify: theme.spotify
+    readonly property bool remote: !!spotify.player?.title
+        && (!player || (spotify.chosen ? spotify.elsewhere : spotify.elsewhere && !theme.musicPlaying))
 
     readonly property var profiles: [PowerProfile.PowerSaver, PowerProfile.Balanced]
         .concat(PowerProfiles.hasPerformanceProfile ? [PowerProfile.Performance] : [])
@@ -587,7 +595,7 @@ PanelWindow {
         id: musicPage
         Page {
             Rectangle {
-                visible: !!popup.player
+                visible: popup.remote || !!popup.player
                 Layout.alignment: Qt.AlignHCenter
                 implicitWidth: 200; implicitHeight: 200; radius: 0
                 color: popup.theme.surface
@@ -601,7 +609,7 @@ PanelWindow {
                 Image {
                     id: art
                     anchors.fill: parent
-                    source: popup.player?.trackArtUrl ?? ""
+                    source: (popup.remote ? popup.spotify.player.art : popup.player?.trackArtUrl) ?? ""
                     sourceSize { width: 400; height: 400 }
                     fillMode: Image.PreserveAspectCrop
                     clip: true
@@ -610,22 +618,22 @@ PanelWindow {
             }
             Label {
                 Layout.fillWidth: true
-                Layout.topMargin: popup.player ? 6 : 40
+                Layout.topMargin: popup.remote || popup.player ? 6 : 40
                 horizontalAlignment: Text.AlignHCenter
-                text: !popup.player ? "Nothing playing" : popup.player.trackTitle || popup.player.identity
-                color: popup.player ? popup.theme.fg : popup.theme.dim
-                font.bold: !!popup.player
+                text: popup.remote ? popup.spotify.player.title : !popup.player ? "Nothing playing" : popup.player.trackTitle || popup.player.identity
+                color: popup.remote || popup.player ? popup.theme.fg : popup.theme.dim
+                font.bold: popup.remote || !!popup.player
             }
             Label {
                 Layout.fillWidth: true
                 visible: text !== ""
                 horizontalAlignment: Text.AlignHCenter
-                text: popup.player?.trackArtist ?? ""
+                text: (popup.remote ? popup.spotify.player.sub : popup.player?.trackArtist) ?? ""
                 color: popup.theme.accent
                 font.pixelSize: 12
             }
             SliderRow {
-                visible: !!popup.player && popup.player.lengthSupported && popup.player.length > 0
+                visible: !popup.remote && !!popup.player && popup.player.lengthSupported && popup.player.length > 0
                 enabled: popup.player?.canSeek ?? false
                 readonly property real length: popup.player?.length || 1
                 icon: "󰔛"
@@ -636,29 +644,56 @@ PanelWindow {
                 onMoved: v => popup.player.position = v * length
             }
             SwitchRow {
-                visible: !!popup.player
-                enabled: popup.player?.canTogglePlaying ?? false
-                icon: popup.theme.musicPlaying ? "󰏤" : "󰐊"
-                title: popup.theme.musicPlaying ? "Pause" : "Play"
-                onClicked: popup.player.togglePlaying()
+                readonly property bool playing: popup.remote ? popup.spotify.player.playing : popup.theme.musicPlaying
+                visible: popup.remote || !!popup.player
+                enabled: popup.remote || (popup.player?.canTogglePlaying ?? false)
+                icon: playing ? "󰏤" : "󰐊"
+                title: playing ? "Pause" : "Play"
+                onClicked: popup.remote ? popup.spotify.togglePlaying() : popup.player.togglePlaying()
             }
             SwitchRow {
-                visible: popup.player?.canGoNext ?? false
+                visible: (popup.remote ? popup.spotify.player.canNext : popup.player?.canGoNext) ?? false
                 icon: "󰒭"
                 title: "Next"
-                onClicked: popup.player.next()
+                onClicked: popup.remote ? popup.spotify.control("next") : popup.player.next()
             }
             SwitchRow {
-                visible: popup.player?.canGoPrevious ?? false
+                visible: (popup.remote ? popup.spotify.player.canPrevious : popup.player?.canGoPrevious) ?? false
                 icon: "󰒮"
                 title: "Previous"
-                onClicked: popup.player.previous()
+                onClicked: popup.remote ? popup.spotify.control("previous") : popup.player.previous()
+            }
+            SliderRow {
+                visible: popup.remote && popup.spotify.hasVolume
+                icon: "󰕾"
+                title: "Volume on " + (popup.spotify.targetDevice?.name ?? "")
+                value: popup.spotify.volume
+                onMoved: v => popup.spotify.setVolume(v)
             }
             SwitchRow {
                 icon: "󰓇"
                 title: "Pick from Spotify"
                 more: true
                 onClicked: popup.theme.openPopup("spotify", popup.screen.name)
+            }
+            Label {
+                visible: popup.spotify.devices.length > 0
+                Layout.topMargin: 8
+                text: "Play Spotify on"
+                color: popup.theme.dim
+                font.pixelSize: 11
+            }
+            Repeater {
+                // ids, so that rows stay (and stay picked) when the rest is refreshed
+                model: ScriptModel { values: popup.spotify.devices.map(d => d.id) }
+                SwitchRow {
+                    required property string modelData
+                    icon: popup.spotify.icon(modelData)
+                    title: popup.spotify.device(modelData)?.name ?? ""
+                    toggle: true
+                    on: modelData === popup.spotify.target
+                    onClicked: popup.spotify.pickDevice(modelData)
+                }
             }
         }
     }

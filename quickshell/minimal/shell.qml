@@ -303,12 +303,21 @@ ShellRoot {
         function previousTrack(): void { root.activePlayer?.previous() }
     }
 
-    // Runs spotifyctl (play … / resume), pausing other players so they don't play over it
-    function playSpotify(args) {
-        pinnedPlayer = null
-        for (const p of Mpris.players.values)
+    readonly property string spotifyctl: home + "/.local/bin/spotifyctl"
+    // Runs spotifyctl (play … / resume / transfer). If the music plays here (not `remote`, on another
+    // device), other players are paused so they don't play over it
+    function playSpotify(args, remote = false) {
+        if (!remote) pinnedPlayer = null
+        for (const p of remote ? [] : Mpris.players.values)
             if (p.isPlaying && p.canPause && !p.dbusName.includes("spotify")) p.pause()
-        Quickshell.execDetached(["spotifyctl"].concat(args))
+        Quickshell.execDetached([root.spotifyctl].concat(args))
+    }
+
+    // Playback on any of the account's devices
+    property bool deckMusicShown: false   // set by DeckMenu
+    readonly property SpotifyRemote spotify: SpotifyRemote {
+        theme: root
+        active: root.popup === "spotify" || root.deckMusicShown
     }
 
     // `qs -c minimal ipc call spotify toggle | resume`
