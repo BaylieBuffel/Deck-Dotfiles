@@ -10,9 +10,9 @@
     "separator": "",
     "color": { "keys": "blue" },
     "key": { "width": 11 },
-    // Box sides: left edge, jump to column 60 for the right edge, back to column 23 for the key.
-    // The columns are absolute, so adjust them if the logo or its padding changes width.
-    "constants": ["│\u001b[60G│\u001b[23G"]
+    // Box sides: left edge, 38 columns right for the right edge, then back to the key.
+    // Relative moves, so any logo width works. --key-padding-left breaks the box: use the logo padding.
+    "constants": ["│\u001b[38C│\u001b[38D"]
   },
   "modules": [
     { "type": "custom", "key": "┌──────────────────────────────────────┐", "format": "" },
