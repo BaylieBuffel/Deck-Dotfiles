@@ -15,7 +15,7 @@ say() { printf '\e[1;34m::\e[0m %s\n' "$*"; }
 PKGS=(quickshell kitty brightnessctl playerctl spotifyd wireplumber upower
       grim slurp wl-clipboard cliphist ttf-jetbrains-mono-nerd polkit-kde-agent
       matugen openrgb python-pyusb cava fastfetch
-      bluez bluez-utils python-gobject python-websockets
+      bluez bluez-utils python-gobject python-websockets python-evdev
       neovim
       # screenshots (scripts/screenshot)
       libnotify satty jq xdg-user-dirs
@@ -70,6 +70,7 @@ link "$DOTS/luciole/config.toml"   "$CFG/luciole/config.toml"
 link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
 link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
+link "$DOTS/scripts/vkeys"          "$HOME/.local/bin/vkeys"
 link "$DOTS/scripts/screenshot"     "$HOME/.local/bin/screenshot"
 link "$DOTS/scripts/spotifyctl"     "$HOME/.local/bin/spotifyctl"
 

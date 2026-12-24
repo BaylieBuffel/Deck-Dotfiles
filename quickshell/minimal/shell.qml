@@ -201,6 +201,7 @@ ShellRoot {
             onRead: line => {
                 let m
                 try { m = JSON.parse(line) } catch (e) { return }
+                if (m.keyboard) { root.toggleKeyboard(root.focusedScreen()); return }
                 if (!m.active) { root.radialMenu = null; return }
                 root.radialItem = m.item; root.radialX = m.x; root.radialY = m.y
                 if (m.menu) { root.radialScreen = root.focusedScreen(); root.radialMenu = m.menu }
@@ -210,6 +211,36 @@ ShellRoot {
         onExited: { root.radialMenu = null; steamRadialRestart.start() }
     }
     Timer { id: steamRadialRestart; interval: 5000; onTriggered: steamRadial.running = true }
+
+    // ---- On-screen keyboard ----
+    // OnScreenKeyboard.qml draws it, vkeys (Dotfiles/scripts) types. Not one of the popups: it
+    // stays open next to them, so they can be typed in. Screen it is on, "" while closed.
+    property string keyboardScreen: ""
+    readonly property int keyboardHeight: 310
+    function toggleKeyboard(screenName) { keyboardScreen = keyboardScreen ? "" : screenName }
+    function sendKey(key, down) { if (vkeys.running) vkeys.write((down ? "1 " : "0 ") + key + "\n") }
+    function releaseKeys() { if (vkeys.running) vkeys.write("reset\n") }
+    // Height a popup can have between the bar and the keyboard
+    function popupRoom(screen) {
+        return (screen?.height ?? 660) - 60 - (screen && keyboardScreen === screen.name ? keyboardHeight - 20 : 0)
+    }
+    Process {
+        id: vkeys
+        running: true
+        stdinEnabled: true
+        command: [root.home + "/.local/bin/vkeys"]
+        stderr: SplitParser { onRead: line => console.warn("vkeys:", line) }
+        onExited: vkeysRestart.start()
+    }
+    Timer { id: vkeysRestart; interval: 5000; onTriggered: vkeys.running = true }
+
+    // `qs -c minimal ipc call keyboard toggle` (SUPER+K; Steam+X comes in through steamradial)
+    IpcHandler {
+        target: "keyboard"
+        function toggle(): void { root.toggleKeyboard(root.focusedScreen()) }
+        function open(): void { root.keyboardScreen = root.focusedScreen() }
+        function close(): void { root.keyboardScreen = "" }
+    }
 
     // `qs -c minimal ipc call bluetooth toggle`  (opens under the icon on the focused screen), `... power`
     IpcHandler {
@@ -544,6 +575,14 @@ ShellRoot {
             visible: !!root.radialMenu && root.radialScreen === perScreen.modelData.name
           }
 
+          OnScreenKeyboard {
+            id: keyboardWindow
+            screen: perScreen.modelData
+            theme: root
+            open: root.keyboardScreen === perScreen.modelData.name
+            onCloseRequested: root.keyboardScreen = ""
+          }
+
           MediaPanel {
             theme: root
             bar: barWindow
@@ -614,6 +653,7 @@ ShellRoot {
           PanelWindow {
             id: barWindow
             readonly property var modelData: perScreen.modelData
+            readonly property var keyboard: keyboardWindow   // for the popups' focus grabs
             screen: modelData
 
             anchors { top: true; left: true; right: true }

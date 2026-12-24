@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Virtual keyboard device for the shell's on-screen keyboard (OnScreenKeyboard.qml).
+
+Creates a keyboard through /dev/uinput, so its keys work everywhere real ones do: apps,
+games and Hyprland binds. Reads one command per line from stdin:
+
+  1 KEY_A    press
+  0 KEY_A    release
+  reset      release everything
+
+Held keys repeat like on a real keyboard. Started (and restarted) by quickshell. Needs
+python-evdev and write access to /dev/uinput.
+"""
+import ctypes
+import signal
+import sys
+
+from evdev import UInput, ecodes
+
+KEYS = {name: code for name, code in ecodes.ecodes.items()
+        if name.startswith("KEY_") and 0 < code < 128}
+
+
+def main():
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: stop with quickshell
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    down = set()
+    with UInput({ecodes.EV_KEY: sorted(set(KEYS.values()))}, name="qs-onscreen-keyboard") as ui:
+        def send(code, value):
+            ui.write(ecodes.EV_KEY, code, value)
+            ui.syn()
+            (down.add if value else down.discard)(code)
+
+        try:
+            for line in sys.stdin:
+                words = line.split()
+                if words == ["reset"]:
+                    for code in list(down):
+                        send(code, 0)
+                elif len(words) == 2 and words[0] in ("0", "1") and words[1] in KEYS:
+                    code, value = KEYS[words[1]], int(words[0])
+                    if (code in down) != bool(value):
+                        send(code, value)
+                elif words:
+                    print("unknown command:", line.strip(), file=sys.stderr, flush=True)
+        finally:
+            for code in list(down):
+                send(code, 0)
+
+
+main()

@@ -20,7 +20,7 @@ PanelWindow {
     anchors.top: true            // only top anchored: centred horizontally
     margins.top: 6
     implicitWidth: Math.min(760, (screen?.width ?? 800) - 40)
-    implicitHeight: Math.min(520, (screen?.height ?? 600) - 60)
+    implicitHeight: Math.min(520, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
 
@@ -30,7 +30,7 @@ PanelWindow {
 
     HyprlandFocusGrab {
         active: popup.visible
-        windows: [popup, popup.bar]
+        windows: [popup, popup.bar, popup.bar.keyboard]
         onCleared: popup.closeRequested()
     }
 

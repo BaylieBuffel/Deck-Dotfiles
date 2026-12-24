@@ -20,7 +20,7 @@ PanelWindow {
     anchors { top: true; left: true }
     margins { top: 6; left: 8 }
     implicitWidth: 380
-    implicitHeight: 580
+    implicitHeight: Math.min(580, theme.popupRoom(screen))
     exclusiveZone: 0
     color: "transparent"
 
@@ -31,7 +31,7 @@ PanelWindow {
     // Close when clicking/tapping anywhere outside the menu or the bar
     HyprlandFocusGrab {
         active: menu.visible
-        windows: [menu, menu.bar]
+        windows: [menu, menu.bar, menu.bar.keyboard]
         onCleared: menu.closeRequested()
     }
 
