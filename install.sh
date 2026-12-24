@@ -71,6 +71,7 @@ link "$DOTS/scripts/wallcolors"     "$HOME/.local/bin/wallcolors"
 link "$DOTS/scripts/btagent"        "$HOME/.local/bin/btagent"
 link "$DOTS/scripts/steamradial"    "$HOME/.local/bin/steamradial"
 link "$DOTS/scripts/vkeys"          "$HOME/.local/bin/vkeys"
+link "$DOTS/scripts/deckbuttons"    "$HOME/.local/bin/deckbuttons"
 link "$DOTS/scripts/screenshot"     "$HOME/.local/bin/screenshot"
 link "$DOTS/scripts/spotifyctl"     "$HOME/.local/bin/spotifyctl"
 
